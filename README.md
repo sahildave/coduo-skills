@@ -92,6 +92,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 - `coduo-flow` — turn a session into linked topic notes and a rendered flow map.
 - `coduo-install-on-phone` — build and install the app on real test phones, then say what to test.
 - `coduo-mac-drag` — drive a real cross-app drag and drop on macOS to test a drop target.
+- `coduo-mac-clean` — free disk space: pick which caches, build folders and AI models to delete, with Claude explaining the cost.
 
 **Product and go-to-market**
 
