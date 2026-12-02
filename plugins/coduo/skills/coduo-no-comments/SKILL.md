@@ -38,9 +38,13 @@ on lines you only moved are out of scope.
    own Verify run.
 4. Report the deletions, the reshapes, the issues filed and anything left.
 
+Mode 1 runs on every change that adds a line: an AFK lane, a fix pass, a
+review fix, a quick fix in a chat. None is too small to skip it.
+
 If the repo has `scripts/no-comments`, it must pass. A new comment fails it.
-For a new contract doc comment you keep, raise that file's count in
-`scripts/no-comments.baseline` by hand and say so in the report.
+Never raise `scripts/no-comments.baseline` or add a file to it, and never put
+a reason after `// ignore: <lint>`: the lint fails both. A new contract doc
+comment is not added; the contract goes in a name, a type or a test.
 
 ## Mode 2: sweep a repo
 
