@@ -17,8 +17,8 @@ Every comment gets one:
 | TAUTOLOGY | Restates names, a signature or the next line. Narration, dividers, template boilerplate, commented-out code. | Delete. |
 | STALE | Names code, a file or a behaviour that is gone. Check with grep before you say so. | Delete. |
 | EXCUSE | Admits a hack in our code: TODO, "for now", a swallowed error, a magic sleep, a second copy, a suppressed lint that catches real bugs. | Fix it now if the fix is a few lines in files you already touch. Otherwise file an issue that says what done looks like. Then delete. |
-| DECISION | A fact a reader of the code alone would lose: a platform, vendor or dependency limit, an owner ruling, the bug a line guards, an ordering or retention rule, a contract. | Say it in code first: a name, a named constant (`MERGED_TTL_MS`), a type, or a test that pins it. If code cannot carry it, move the comment's own words into `docs/adr/`. Then delete. |
-| DIRECTIVE | A line a tool reads: `// ignore:`, a pragma, a shebang, a formatter's bare `//`, a license header. | Keep. |
+| DECISION | A fact a reader of the code alone would lose: a platform, vendor or dependency limit, an owner ruling, the bug a line guards, an ordering or retention rule. | Say it in code first: a name, a named constant (`MERGED_TTL_MS`), a type, or a test that pins it. If code cannot carry it, move the comment's own words into `docs/adr/`. Then delete. |
+| KEEP | A license or copyright header. A line a tool reads: `// ignore:`, a lint, format or coverage pragma, a shebang, a formatter's bare `//`. A doc comment on a public API that states its contract. | Keep, in both modes. |
 
 Unsure between TAUTOLOGY and DECISION: it is a DECISION. A workaround for
 something we cannot change is a DECISION, not an EXCUSE. Never delete a
@@ -39,6 +39,8 @@ on lines you only moved are out of scope.
 4. Report the deletions, the reshapes, the issues filed and anything left.
 
 If the repo has `scripts/no-comments`, it must pass. A new comment fails it.
+For a new contract doc comment you keep, raise that file's count in
+`scripts/no-comments.baseline` by hand and say so in the report.
 
 ## Mode 2: sweep a repo
 
@@ -50,7 +52,9 @@ Only when the user names the repo or a directory. Work in a worktree.
    (comment lines allowed per file; a file not listed gets none), and call it
    from the repo's check (`scripts/check`, or a test that runs it). Add one
    line to AGENTS.md. `--update` only lowers the baseline; the check also
-   fails when a file is under its count, until `--update` is run.
+   fails when a file is under its count, until `--update` is run. The lint skips license
+   headers and tool directives; a kept contract doc comment stays in the
+   baseline.
 2. **List every comment** with `scripts/no-comments --show <file>` and group
    consecutive lines into blocks with ids. Write batches of about 250 blocks.
 3. **Classify** with one `reader` sub-agent on Sonnet per batch, in parallel.
@@ -71,8 +75,7 @@ Only when the user names the repo or a directory. Work in a worktree.
    platform, a vendor, a bug or an owner ruling into a few records by subject,
    each entry headed by its file and the line of code it sat on, in the
    comment's own words. Fix any doc that pointed at a comment ("the snippet is
-   on `foo`"). Doc comments that only state a contract stay under the ratchet
-   until a later pass names or tests them.
+   on `foo`").
 7. **Format, run the full check, lower the baseline**, and report the counts
    per verdict, the issues, the records and what the baseline still holds.
 
@@ -90,5 +93,5 @@ Only when the user names the repo or a directory. Work in a worktree.
 Adapted from pstack's `no-comments` and its Comment Sicko agent
 (cursor/plugins, MIT, Lauren Tan): its fresh-eyes classifier whose report the
 lead audits, and its rule that a constraint is encoded, not annotated. Added
-here: the four verdicts, issues for excuses, records for decisions and the
+here: the verdicts, issues for excuses, records for decisions and the
 ratchet.
