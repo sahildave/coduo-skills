@@ -32,26 +32,25 @@ own, so an edit made there disappears at the next build. Frontmatter carries
 the graph — `kind` is the card's colour, `depends_on` its edges, `status` and
 the note's own open items its dots — and the body carries the thinking.
 
-## Open a finished map for someone to review (lavish)
+## Open a finished map for someone to review
 
-When the ask is only *"let a person read this map and mark it up"* — the notes
-already exist, nothing is being captured or rebuilt — do not run the build.
-Resolve the map's `flow.html` and hand it to lavish-axi, then wait:
+When the ask is only *"let a person read this map and comment on it"* — the
+notes already exist, nothing is being captured or rebuilt — do not run the
+build. Read the map's `flow.html` whole, then publish it as a Claude artifact
+with the `Artifact` tool (`icon: "map"`). If `docs/flow/<name>/README.md`
+lists a URL under `## Review`, pass it as `url` so the same page updates;
+otherwise write the new URL there. The artifact is private until the owner
+shares it.
 
-```bash
-LAVISH_AXI_TELEMETRY=0 npx -y lavish-axi docs/flow/<name>/flow.html
-LAVISH_AXI_TELEMETRY=0 npx -y lavish-axi poll docs/flow/<name>/flow.html
-```
+The reviewer answers in comment threads anchored to cards and question rows;
+you read them with `ArtifactComments`, apply each to its note, and rebuild. The
+whole loop — mapping a thread to a note, republishing, replying — is
+**Phase 4**; read it before you start. Only rebuild if their feedback changes a
+note; a pure read needs no build.
 
-The reviewer annotates cards, question rows and text in the browser; each note
-returns with a selector you map back to a note, apply to its markdown, and
-rebuild. The whole loop — selectors, mapping, the Layout issues inbox, the
-`--agent-reply` step — is **Phase 4**; read it before you start. Only rebuild if
-their feedback changes a note; a pure read needs no build.
-
-**Human-present only.** `lavish-axi poll` blocks with no timeout, so it must
-never run in an AFK lane, a hook, or any unattended agent. If nobody is at the
-browser, there is nothing to open.
+**Human-present only.** An AFK lane, a hook or any unattended agent commits
+the map and lists its open handles instead; the next attended session
+publishes.
 
 ## Where the files go
 
@@ -368,51 +367,45 @@ Add it to `index` in `flow.json` so the build skips it. Its 40 generated lines
 replaced 169 hand-written ones that had gone wrong in five ways within four
 passes.
 
-Then **have a human read the map back to you through lavish-axi** — an
-annotation tool that turns the built `flow.html` into a review surface. The
-human marks a card, a question row, or any run of text; each note comes back to
-you carrying a CSS selector that names the element they clicked, so the feedback
-lands on a specific note rather than a general impression.
+Then **have a human read the map back to you in a Claude artifact** — a
+private page published with the `Artifact` tool. The human comments on a card,
+a question row, or any run of text; each comment is a thread anchored to the
+element they marked, so the feedback lands on a specific note rather than a
+general impression. The full contract, comparison pages included, is
+`coduo-product-prototype`'s `references/owner-review.md`.
 
-This is a **human-present** step. `lavish-axi poll` blocks with no timeout: it
-must never run in an AFK lane, an unattended script, a hook, or any prompt an
-unattended agent reads. If there is no human to annotate, skip to the structural
-fallback below.
+This is a **human-present** step. An AFK lane, a hook or a sub-agent never
+publishes or waits on comments: it commits the map, lists the open `Q-n`
+handles in its report, and the next attended session publishes. If there is no
+human to comment, skip to the structural fallback below.
 
-1. Open it: `LAVISH_AXI_TELEMETRY=0 npx -y lavish-axi docs/flow/<name>/flow.html`.
-   The telemetry flag is not optional — the default posts to a third-party
-   endpoint. `npx -y` only: never install lavish-axi globally or into a
-   `package.json`, and never run `lavish-axi share`, which publishes the
-   artifact to a public third-party host with no true delete.
-2. The human annotates cards, question rows and text, then sends. You run
-   `LAVISH_AXI_TELEMETRY=0 npx -y lavish-axi poll docs/flow/<name>/flow.html` and leave it running.
-   Never pass `--timeout-ms`. If a poll is interrupted, re-run it — feedback
-   stays queued until delivered and delivery consumes it, so read each response
-   whole.
-3. Each returned prompt carries a `selector`. Map it back to a note:
-   - `g#node-<id>`, `article#note-<id>` or `div#open-<id>` → the frontmatter
-     `id` `<id>` → its file, by reading frontmatter across the flow directory.
-     The `id` is the note's kebab-case `id:` field, **not** its filename, so a
-     selector `g#node-pricing` need not mean `pricing.md`; `check_flow.py`
-     builds exactly this id→file map.
-   - `li#q-7` → handle `Q-7` (the id is lowercased; the rendered handle is
-     upper) → the note whose `questions:` list owns that number. `li#r-12` →
-     `R-12` the same way.
-   - A selector inside an open note is anchored on `div#open-<id>`, which names
-     the note that was open; a bare `li#q-7` is the canonical tab-level row.
+1. Read the built `flow.html` whole, then publish it with `Artifact`
+   (`icon: "map"`). Write the URL into `docs/flow/<name>/README.md` under
+   `## Review`; every later round passes it as `url`, so the link never
+   changes. The artifact is private until the owner shares it.
+2. Give the human the link and the open handles (`Q-3, Q-7`). One comment per
+   point, on the card or row it is about, starting with its handle when it
+   answers one (`Q-7: B, the denser rows read faster`). A comment marked
+   **Send to Claude** wakes this session; plain comments wait until the human
+   says they are done.
+3. Read the threads with `ArtifactComments` (`action: "read"`, the page's URL)
+   and map each back to a note:
+   - An anchor on a card or an open note (`node-<id>`, `note-<id>`,
+     `open-<id>`) → the frontmatter `id` → its file. The `id` is the note's
+     kebab-case `id:` field, **not** its filename; `check_flow.py` builds
+     exactly this id→file map.
+   - A `Q-7` or `R-12` handle, in the anchor (`q-7`) or the comment text → the
+     note whose `questions:` list owns that number.
 4. **Apply the feedback to the note markdown, then rebuild** with
    `sync_epics.py` / `check_flow.py` / `build_flow.py`. Never edit `flow.html`:
-   it is generated and the next build destroys any change made there. lavish-axi
-   watches the file and live-reloads on save, so the human sees your rebuild.
-5. Report back and keep waiting:
-   `LAVISH_AXI_TELEMETRY=0 npx -y lavish-axi poll <file> --agent-reply "<what changed>"`.
-6. Rendering failures the structural checks cannot see — a chip white on white,
-   a clipped label — are filed passively in lavish-axi's **Layout issues** inbox
-   and reach you only when the human queues them, arriving tagged
-   `layout-warnings`. Fix those in the **shell template or the generator**, never
-   in `flow.html`.
-
-When the round is done, `LAVISH_AXI_TELEMETRY=0 npx -y lavish-axi stop` shuts the background server.
+   it is generated and the next build destroys any change made there. A comment
+   that changes the map itself (a missing note, a wrong edge) is a note edit,
+   never a reply only. A rendering failure the human spots — a chip white on
+   white, a clipped label — is fixed in the **shell template or the
+   generator**.
+5. Republish to the same URL, reply in each thread with what changed, and
+   resolve it. Reply and resolve work only on threads sent to Claude; list the
+   rest for the human as still open in the artifact.
 
 Where you cannot open a browser, verify structurally instead and **say plainly
 that you have not looked at it**: every note id present in the HTML, the lane
@@ -428,8 +421,8 @@ work built on top of it.
 
 **Done when** the map opens, every card leads somewhere worth reading, someone
 who was not in the session could act on it, and — where a human reviewed it
-through lavish-axi — every annotation they sent has been applied to the notes
-and rebuilt, not left in the review thread.
+in the artifact — every comment they left has been applied to the notes,
+rebuilt and republished, not left in the review thread.
 
 ## What the page can do, once it has volume
 

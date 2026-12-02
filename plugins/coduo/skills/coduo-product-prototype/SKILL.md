@@ -1,6 +1,6 @@
 ---
 name: coduo-product-prototype
-description: Build or extend a product's binding interaction prototype — the pre-approved frontend an unattended run later wires a backend behind. Runs state list → design variants → build on the real shell → freeze, with the owner reviewing in Lavish at each gate. Use when the user says "build a prototype for this idea/product", when coduo-wayfinder needs a full product prototype, or when freezing a prototype before an AFK run. For a throwaway prototype answering one design question, use `prototype` instead.
+description: Build or extend a product's binding interaction prototype — the pre-approved frontend an unattended run later wires a backend behind. Runs state list → design variants → build on the real shell → freeze, with the owner reviewing a coduo-flow state map in a Claude artifact at each gate. Use when the user says "build a prototype for this idea/product", when coduo-wayfinder needs a full product prototype, or when freezing a prototype before an AFK run. For a throwaway prototype answering one design question, use `prototype` instead.
 ---
 
 # Coduo product prototype
@@ -17,25 +17,14 @@ project. Read it once per product, before step 1; if the project's location
 is unknown on this machine, find it with
 `mcp__open-knowledge__search({ query: "prototype-first" })`.
 
-## The owner reviews in Lavish
+## The owner reviews in a Claude artifact
 
-Steps 1 and 2 end on an owner decision, and the owner makes it in **Lavish**
-(`lavish-axi`): a browser review surface over an HTML file, with annotations
-and form answers sent back to the agent. Before writing any Lavish HTML, open
-the playbooks the artifact uses (`npx -y lavish-axi playbook <id>`): `diagram`
-for the state diagram, `input` for questions and picks, `comparison` for
-variants, `design` for the design source. Render in the product's own design
-system, as Lavish's design rule requires.
-
-Open with `LAVISH_AXI_TELEMETRY=0 npx -y lavish-axi <file>`, then wait with
-`npx -y lavish-axi poll <file>` in the foreground; re-run the poll if it times
-out, because feedback stays queued. Answers arrive as prompts: write each one
-back into the source file before doing anything else. `npx -y` only; never
-`lavish-axi share`, which publishes the page.
-
-**The poll needs the owner at the screen.** When this skill runs in a
-sub-agent, the sub-agent builds the files and returns their paths; the main
-session opens Lavish and polls. Never poll from an unattended run.
+Steps 1 and 2 end on an owner decision. The owner makes it in a Claude
+artifact: the state map from step 1, then the variant comparison from step 2,
+each published with the `Artifact` tool and answered through comment threads.
+[`references/owner-review.md`](references/owner-review.md) is the whole loop
+(publish, collect answers, write them back, who publishes); read it before the
+first publish.
 
 ## 1. The state list comes first
 
@@ -46,20 +35,34 @@ it is invented, never left implicit. Mark each state **settleable** (a rest
 state a picture can capture) or **in-flight** (only a behavioural test can pin
 it), and say how to open it.
 
-- **Source of truth:** `docs/prototypes/<feature>/states.json` — surfaces,
-  states (id, name, kind, how to open), and `questions` (id, question,
-  options, answer). Agents edit this file; everything else is rendered from it.
-- **Diagram:** render the list with the `diagram-design` skill into
-  `docs/prototypes/<feature>/states.html`: one node per state, grouped by
-  surface, edges for the transitions a Client can cause. Regenerate it
-  whenever `states.json` changes; never hand-edit the SVG.
-- **Open questions:** every assumption the list makes that the spec does not
-  settle becomes an entry in `questions`, rendered on the same page as a
-  Lavish `input` form (one question per form, a Queue answer button each).
+The list is a **coduo-flow map** in `docs/flow/<feature>/`, one note per
+state. Load the `coduo-flow` skill for the note schema and the build; this
+section only fixes how a state list maps onto it. The notes are the source of
+truth, and the freeze in step 4 counts states against them. The owner reads
+the map through the artifact review above, in place of coduo-flow's own
+review step.
 
-Done when: `states.json` and `states.html` are committed, the owner has
-confirmed the list in Lavish, and every question has an answer written back
-into `states.json`.
+- **`flow.json`:**
+  - `kinds`: `settleable` (`tone: plain`, label "Rest state") and `in-flight`
+    (`tone: warn`, label "In-flight state"). Nothing else.
+  - `path.areas`: one per surface. These are the swim lanes.
+  - `path.steps`: what the user does through the feature, in order ("Open the
+    sheet", "Pick a person", "Send"). This is the progress along the top of the
+    User path tab, so name each step in the user's words, not the screen's.
+  - `lanes` and `spine`: the transition graph's columns and its happy path.
+  - `categories`: `{"product": "Owner", "code": "Build"}`.
+- **Each state note:** `id` and `node` name the state; `kind` is
+  `settleable` or `in-flight`; `area` is its surface and `step` the user step
+  it belongs to; `depends_on` / `unlocks` are the transitions a Client can
+  cause, with `loops_to` for a way back (a retry, a dismiss). The first fact
+  is `How to open: …` (a fixture and a click, or "behavioural test only").
+- **Open questions:** every assumption the list makes that the spec does not
+  settle is a `product:` line in `questions:` on the state it touches. The
+  owner answers it in the artifact as `Q-n`.
+
+Done when: the map passes `check_flow.py`, is built and committed, the owner
+has confirmed the list in the artifact, and every question is an `answered,`
+line in its note.
 
 ## 2. Design variants, before any prototype code
 
@@ -76,7 +79,12 @@ Variants come at two levels, and the owner picks at both:
   choice is presented, an error treatment): two or three variants, each drawn
   inside the picked whole-feature frame, never as a floating fragment. A
   surface whose shape follows directly from the spec needs none; say so in
-  `states.json` rather than inventing alternatives.
+  that surface's populated-state note rather than inventing alternatives.
+
+Each pick is a question on the map: the whole-feature placement on the
+feature's entry state, each surface's question on its populated state
+(`product: Which row style, A, B or C?`). The handle it gets (`Q-n`) heads that
+question's section on the comparison page.
 
 Show conditional UI only in the state that triggers it: a warning appears in
 the failing frame, not in the passing one.
@@ -84,8 +92,8 @@ the failing frame, not in the passing one.
 - **Where:** on a design canvas when one is connected (the Claude Design
   canvas MCP, or Doop at `https://doop.design/mcp`). Canvases are for
   exploring variants only; the prototype still runs on the real shell. When no
-  canvas is connected, build the variants as HTML using Lavish's `comparison`
-  playbook, one surface per section, side by side.
+  canvas is connected, build each variant as HTML in
+  `docs/prototypes/<feature>/variants/`.
 - **Canvas layout:** one Page for the whole-feature variants, then one Page
   per surface. Claude Design lists only
   root-level `.html` files as Pages, so write each surface's board at the
@@ -97,12 +105,18 @@ the failing frame, not in the passing one.
   (usually error or empty).
 - **Into the repo:** the canvas root is mirrored into
   `docs/prototypes/<feature>/variants/` (same layout, so the relative paths
-  work in both), and each Page's canvas URL is recorded in `states.json`; a variant that lives only on a canvas never reaches the build.
-- **Picks:** the owner picks per surface through a Lavish `input` form. Record
-  each pick, and the reason when one is given, in `states.json`.
+  work in both), and each Page's canvas URL goes in the body of the note that
+  asks the question; a variant that lives only on a canvas never reaches the
+  build.
+- **Picks:** build `docs/prototypes/<feature>/variants/compare.html`, the
+  comparison page from the owner-review reference, and publish it. The owner
+  picks one variant per question and presses Respond, which sends every pick
+  in one comment; each pick, and its note when given, becomes that question's
+  `answered,` line.
 
-Done when: the whole-feature variant and every surface flagged with a design
-question have an owner pick recorded in `states.json`. The picks bind step 3's build.
+Done when: the whole-feature question and every surface flagged with a design
+question are `answered,` lines in the map, rebuilt and committed. The picks
+bind step 3's build.
 
 ## 3. Build on the real shell
 
@@ -182,6 +196,6 @@ not yet seen running.
   least once first, on a planted violation.
 - The drag ruling (SwiftUI branch) is written into the product's GOAL.md.
 
-Done when: every bullet holds on the freeze commit, and the state list from
-step 1 (`states.json`) has no uncaptured settleable state and no unpinned
-in-flight state.
+Done when: every bullet holds on the freeze commit, and the state map from
+step 1 (`docs/flow/<feature>/`) has no uncaptured `kind: settleable` note and
+no unpinned `kind: in-flight` note.
