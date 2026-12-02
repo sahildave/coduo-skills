@@ -233,7 +233,7 @@ done
 
 Show the tables and wait. Once approved, run Step 4 for each merged-dead branch,
 and `rm -rf` each orphan's parent folder and each orphaned DerivedData folder
-(one lone `rm -rf` per full literal path; the stray-cleanup hook refuses variables and globs there).
+(one `rm -rf` naming each folder by its full literal path and nothing else in the command; the stray-cleanup hook refuses variables and globs there).
 Then check that the branches still standing are exactly the keep list and that
 `git log --oneline origin/<base> -5` still shows the merges. Report what was
 deleted, what was kept and why, and which PRs you propose.
