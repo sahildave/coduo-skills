@@ -31,12 +31,17 @@ The picker needs a real terminal, so an agent never drives it through Bash.
 1. See the plan without deleting anything:
    `scripts/mac-clean --dry-run --no-claude` (about a minute; most of it is the repo scan).
 2. Show the owner the table and say what each big row costs them.
-3. Then either:
-   - start `scripts/mac-clean` in the owner's terminal (a terminal tool such as
-     `run_in_terminal`, or give them the command) so they tick rows themselves, or
-   - if they said "just clean it", run `scripts/mac-clean -y --no-claude`. `-y` deletes only
-     the rows that start ticked, never models.
+3. Start `scripts/mac-clean` in the owner's terminal (a terminal tool such as
+   `run_in_terminal`, or give them the command) so they tick rows themselves. If they
+   said "just clean it", start `scripts/mac-clean -y --no-claude` there instead: `-y`
+   deletes only the rows that start ticked, never models.
 4. Report the "Freed N GB. Free now: M GB." line.
+
+`hooks/block-stray-cleanup.sh` (a PreToolUse Bash hook; the `coduo` plugin turns it on)
+refuses an agent's own delete in DerivedData, these caches or model folders, the cache-clean
+commands above, and `mac-clean -y` through Bash. It allows one `rm -rf` of literal
+`DerivedData/<folder>` paths. To use it without the plugin, add it to `~/.claude/settings.json`
+under `hooks.PreToolUse` with matcher `Bash`.
 
 If the owner wants a click instead of a command, a one-line app works:
 `osacompile -o ~/Applications/"Mac Clean.app" -e 'tell application "Terminal" to do script "<path to mac-clean>"'`.

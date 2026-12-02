@@ -120,7 +120,7 @@ if [ "$CLAUDE" = 1 ] && command -v claude >/dev/null; then
 fi
 [ "$DRY" = 1 ] && exit 0
 if [ "$YES" = 0 ] && ! [ -t 0 ]; then
-  echo "No terminal for the picker, so nothing deleted. Run it in a terminal, or pass -y for the ticked rows." >&2
+  echo "No terminal for the picker, so nothing deleted. The owner runs mac-clean in their own terminal." >&2
   exit 1
 fi
 
