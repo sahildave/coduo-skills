@@ -119,6 +119,10 @@ if [ "$CLAUDE" = 1 ] && command -v claude >/dev/null; then
     claude -p --model haiku "This is a disk cleanup plan for a Mac developer. Nothing has been deleted yet: write in the future tense. Rows starting with "Model" are AI models: they must be downloaded again if deleted, and start unticked. Everything else is a cache or build output that rebuilds on demand. In 4-6 short plain lines, tell the owner what will be deleted, the cost (which projects will need a slower first build or reinstall), and anything they might want to keep. No headers, no preamble." 2>/dev/null || echo "(Claude unavailable)"
 fi
 [ "$DRY" = 1 ] && exit 0
+if [ "$YES" = 0 ] && ! [ -t 0 ]; then
+  echo "No terminal for the picker, so nothing deleted. Run it in a terminal, or pass -y for the ticked rows." >&2
+  exit 1
+fi
 
 # Picker: every row starts ticked. Up/down to move, space to tick or untick, a for all, Enter to delete, q to quit.
 LABELS=(); KBS=(); SEL=()
