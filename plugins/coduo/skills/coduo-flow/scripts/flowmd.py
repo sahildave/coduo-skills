@@ -51,13 +51,8 @@ def inline(text):
 
     text = _CODE_SPAN.sub(stash, text)
     text = html.escape(text, quote=False)
-    # An in-page `#id` link is a cross-note jump — navigation, not content — so
-    # suppress lavish-axi annotation on it (the surrounding prose stays
-    # annotatable). An external link is a reference and stays annotatable.
     text = _LINK.sub(
-        lambda m: '<a %shref="%s">%s</a>'
-        % ("data-lavish-action " if m.group(2).startswith("#") else "",
-           html.escape(m.group(2)), m.group(1))
+        lambda m: '<a href="%s">%s</a>' % (html.escape(m.group(2)), m.group(1))
         if _safe_url(m.group(2)) else m.group(1),
         text,
     )
@@ -92,7 +87,7 @@ def render(md, id_prefix=""):
 
     `id_prefix` namespaces heading ids per note. Notes share a template, so the
     same heading text ("The claim") slugs to the same id in every note; left
-    bare, a lavish-axi selector for an annotated heading (`h1#the-claim`) is
+    bare, a comment anchored on a heading (`h1#the-claim`) is
     ambiguous across the whole document, and the walk stops at that id before it
     reaches the `#open-<id>` wrapper. Prefixing with `note-<id>-` makes each
     heading id unique; the rail's `data-goto` reads the same prefixed id, so the

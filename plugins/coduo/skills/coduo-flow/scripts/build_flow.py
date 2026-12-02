@@ -147,7 +147,7 @@ W_NODE, H_NODE, PITCH_X, PITCH_Y = 252, 58, 320, 104
 X0, BAND_TOP = 60, 118
 
 
-#: A note id goes unescaped into HTML ids, attributes and lavish-axi selectors,
+#: A note id goes unescaped into HTML ids, attributes and comment anchors,
 #: so it has to be a plain token.
 NOTE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -769,7 +769,7 @@ def row(chip_tone, chip, text, note, ref="", data="", cats=(), show_src=True, id
     `id_ns` prefixes the row's id so the copy rendered inside a note panel does
     not collide with the canonical tab-level `id="q-7"`. The tab copy keeps the
     bare handle; the in-note copy becomes `note-<id>-q-7`. Without this, a
-    returned lavish-axi selector `li#q-7` could resolve to any of three live
+    comment anchored on `li#q-7` could resolve to any of three live
     copies of the same row."""
     tags = ""
     if cats:
@@ -1217,7 +1217,7 @@ def note_article(n):
         % (esc(f.split(":", 1)[0]), linkify(esc(":" .join(f.split(":", 1)[1:]).strip())))
         if ":" in f else '<span class="fact">%s</span>' % linkify(esc(f))
         for f in n["facts"])
-    rail = "".join('<a data-lavish-action data-goto="%s">%s</a>' % (sid, esc(txt))
+    rail = "".join('<a data-goto="%s">%s</a>' % (sid, esc(txt))
                    for sid, txt in n["sections"])
 
     # Details / Open questions / Risks, using exactly the row markup the
