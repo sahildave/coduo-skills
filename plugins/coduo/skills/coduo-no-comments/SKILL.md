@@ -18,7 +18,7 @@ Every comment gets one:
 | STALE | Names code, a file or a behaviour that is gone. Check with grep before you say so. | Delete. |
 | EXCUSE | Admits a hack in our code: TODO, "for now", a swallowed error, a magic sleep, a second copy, a suppressed lint that catches real bugs. | Fix it now if the fix is a few lines in files you already touch. Otherwise file an issue that says what done looks like. Then delete. |
 | DECISION | A fact a reader of the code alone would lose: a platform, vendor or dependency limit, an owner ruling, the bug a line guards, an ordering or retention rule. | Say it in code first: a name, a named constant (`MERGED_TTL_MS`), a type, or a test that pins it. If code cannot carry it, move the comment's own words into `docs/adr/`. Then delete. |
-| KEEP | A license or copyright header. A line a tool reads: `// ignore:`, a lint, format or coverage pragma, a shebang, a formatter's bare `//`. A doc comment on a public API that states its contract. | Keep, in both modes. |
+| KEEP | A license or copyright header. A line a tool reads: `// ignore:`, a lint, format or coverage pragma, a shebang, a formatter's bare `//`. An existing doc comment on a public API that states its contract. | Keep, in both modes. A new one is not added (Mode 1). |
 
 Unsure between TAUTOLOGY and DECISION: it is a DECISION. A workaround for
 something we cannot change is a DECISION, not an EXCUSE. Never delete a
@@ -42,8 +42,9 @@ Mode 1 runs on every change that adds a line: an AFK lane, a fix pass, a
 review fix, a quick fix in a chat. None is too small to skip it.
 
 If the repo has `scripts/no-comments`, it must pass. A new comment fails it.
-Never raise `scripts/no-comments.baseline` or add a file to it, and never put
-a reason after `// ignore: <lint>`: the lint fails both. A new contract doc
+Never raise `scripts/no-comments.baseline` or add a file to it (a renamed
+file keeps its count), and never put a reason after a tool directive such as
+`// ignore: <lint>`: the lint fails both. A new contract doc
 comment is not added; the contract goes in a name, a type or a test.
 
 ## Mode 2: sweep a repo
