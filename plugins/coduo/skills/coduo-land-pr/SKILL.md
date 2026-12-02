@@ -143,12 +143,16 @@ git push origin --delete <head>        # skip if the remote branch is already go
   `~/Library/Developer/Xcode/DerivedData/<App>-<hash>`, one folder per checkout
   path (2–5 GB each), and nothing else ever deletes it. Each folder's
   `info.plist` names the checkout in `WorkspacePath`. Once the worktree is gone,
-  delete the folders that point into it and put the size in the report:
+  list the folders that point into it, then delete each one with its own
+  `rm -rf <full literal path>` and put the size in the report. The loop only
+  lists: the stray-cleanup hook refuses any rm in DerivedData that uses a
+  variable or a glob, because an empty `<worktree>` once matched every folder.
 
   ```bash
+  wt="<worktree>"; [ -n "$wt" ] || exit 1
   for d in ~/Library/Developer/Xcode/DerivedData/*/; do
     wp=$(/usr/libexec/PlistBuddy -c 'Print :WorkspacePath' "$d/info.plist" 2>/dev/null) || continue
-    case "$wp" in "<worktree>"/*) du -sh "$d"; rm -rf "$d" ;; esac
+    case "$wp" in "$wt"/*) du -sh "$d" ;; esac
   done
   ```
 - **AFK epic runs** keep their worktree at `~/.afk-claude/epics/<slug>-<id>/<repo>`,
@@ -228,7 +232,8 @@ done
 ```
 
 Show the tables and wait. Once approved, run Step 4 for each merged-dead branch,
-and `rm -rf` each orphan's parent folder and each orphaned DerivedData folder.
+and `rm -rf` each orphan's parent folder and each orphaned DerivedData folder
+(one lone `rm -rf` per full literal path; the stray-cleanup hook refuses variables and globs there).
 Then check that the branches still standing are exactly the keep list and that
 `git log --oneline origin/<base> -5` still shows the merges. Report what was
 deleted, what was kept and why, and which PRs you propose.
