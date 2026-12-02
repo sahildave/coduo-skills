@@ -1,71 +1,93 @@
 ---
 name: coduo-no-comments
-description: "Prune the comments a change adds: delete narration and restated code, and move every comment that states a policy or a surprise in our code into code that says it. Runs as a build step of coduo-implement, on the task's own diff. Use for /coduo-no-comments, 'prune comments', or 'find useless comments in this repo'."
+description: "Remove code comments and keep what they knew: delete the ones that restate code or are stale, turn an excuse into a fix or an issue, and move a decision into the code or an ADR. Two modes: the comments a change adds (a build step of coduo-implement, on the task's own diff), or a sweep of a whole repo with a ratchet lint that stops new ones. Use for /coduo-no-comments, 'prune comments', 'ban comments', 'sweep the comments' or 'find useless comments in this repo'."
 disable-model-invocation: false
 ---
 
 A comment that restates the code costs reading and goes stale. A comment
-that carries a fact means the code should carry it. So delete the first kind
-and move the second kind into code.
+that excuses a hack lets the hack spread. A comment that carries a fact means
+the code, or a decision record, should carry it. Code ends with none.
 
-## Scope
+## Verdicts
 
-The comment lines your change adds: `git diff <base>` (base is the branch you
-started from) plus every new untracked file from `git status --short`.
-Comments on lines you only moved are older comments and out of scope, as are
-comments outside source code (config, docs, fixtures).
+Every comment gets one:
 
-A whole repo or directory is in scope only when the user names it. There,
-report the verdicts and delete nothing until the user says.
+| Verdict | It is | Action |
+| --- | --- | --- |
+| TAUTOLOGY | Restates names, a signature or the next line. Narration, dividers, template boilerplate, commented-out code. | Delete. |
+| STALE | Names code, a file or a behaviour that is gone. Check with grep before you say so. | Delete. |
+| EXCUSE | Admits a hack in our code: TODO, "for now", a swallowed error, a magic sleep, a second copy, a suppressed lint that catches real bugs. | Fix it now if the fix is a few lines in files you already touch. Otherwise file an issue that says what done looks like. Then delete. |
+| DECISION | A fact a reader of the code alone would lose: a platform, vendor or dependency limit, an owner ruling, the bug a line guards, an ordering or retention rule, a contract. | Say it in code first: a name, a named constant (`MERGED_TTL_MS`), a type, or a test that pins it. If code cannot carry it, move the comment's own words into `docs/adr/`. Then delete. |
+| DIRECTIVE | A line a tool reads: `// ignore:`, a pragma, a shebang, a formatter's bare `//`, a license header. | Keep. |
 
-## Keep only these
+Unsure between TAUTOLOGY and DECISION: it is a DECISION. A workaround for
+something we cannot change is a DECISION, not an EXCUSE. Never delete a
+DECISION before its reshape or its record exists: the repo then says less
+than before. Do not shorten a comment to save it.
 
-1. Legal or license headers.
-2. Behaviour forced by something we cannot change: a dependency, platform,
-   vendor or protocol. It must be true today on a live path; check it.
-3. A lint suppression whose rule is wrong, pedantic or style-only. A
-   suppression of a rule that catches real bugs is a RESHAPE: fix the code,
-   then delete it.
-4. A doc comment on an exported function or type that states its contract.
-5. An issue or RFC link that explains a constraint the code cannot express.
-6. A comment a tool reads: a directive, pragma, shebang or magic comment.
+## Mode 1: the comments your change adds
 
-Everything else goes: narration, restated code, history, measurements,
-commented-out code, "IMPORTANT" and "do not remove" without a proven keep.
-When unsure, ask whether a reader of the code alone would lose a fact. If
-not, it dies. If so, it is a RESHAPE, never a KILL.
+Scope: comment lines in `git diff <base>` plus new untracked files. Comments
+on lines you only moved are out of scope.
 
-## Steps
+1. Give each a verdict. In an AFK lane do it yourself. Interactive, on a
+   large diff, a `reader` sub-agent on Sonnet may do it from
+   `git diff <base> -U12` and this file, report only.
+2. Act on each verdict as the table says.
+3. Run the checks once, after the edits. Under `coduo-implement` that is its
+   own Verify run.
+4. Report the deletions, the reshapes, the issues filed and anything left.
 
-1. **List the verdicts:** KILL, KEEP (with the keep number and the proof), or
-   RESHAPE. A RESHAPE is a comment that explains a surprise in our code or
-   states a policy the code does not show (a cache TTL, a fail direction, an
-   ordering or retention rule).
-   Do this yourself in an AFK lane; you may not spawn. Interactive, on a
-   large diff, you may give it to a `reader` sub-agent on Sonnet with
-   `git diff <base> -U12` and this file, report only. Then recheck its KILLs
-   on doc comments and on comments that name a dependency or platform; it
-   gets those wrong.
-2. **Delete the KILLs.** Comment lines only.
-3. **Do each RESHAPE** with the smallest thing that works: a name, a named
-   constant (`MERGED_TTL_MS`), an extracted function, a type, or a test that
-   pins the policy. Then delete the comment. A workaround is removed, not
-   renamed. If the reshape needs code your diff does not already touch,
-   leave the comment and report it open; this should be rare. Never delete a
-   policy comment without its reshape: the code then says less than before.
-   Do not shorten a comment to save it.
-4. **Run the checks once, after the edits.** Under `coduo-implement` that is
-   its own Verify run, not an extra one.
-5. **Report** the deletion count, the reshapes done, the keeps with their
-   proof, and the reshapes left open.
+If the repo has `scripts/no-comments`, it must pass. A new comment fails it.
+
+## Mode 2: sweep a repo
+
+Only when the user names the repo or a directory. Work in a worktree.
+
+1. **Install the ratchet** if the repo has none. Copy `scripts/no-comments`
+   from this skill into the repo's `scripts/`, run
+   `scripts/no-comments --update` to write `scripts/no-comments.baseline`
+   (comment lines allowed per file; a file not listed gets none), and call it
+   from the repo's check (`scripts/check`, or a test that runs it). Add one
+   line to AGENTS.md. `--update` only lowers the baseline; the check also
+   fails when a file is under its count, until `--update` is run.
+2. **List every comment** with `scripts/no-comments --show <file>` and group
+   consecutive lines into blocks with ids. Write batches of about 250 blocks.
+3. **Classify** with one `reader` sub-agent on Sonnet per batch, in parallel.
+   Each reads the batch and the code around it and writes
+   `id, verdict, topic, text` (for a DECISION, the fact in one sentence).
+4. **Recheck what they get wrong.** They judge from the comment's text and
+   find almost no STALE or EXCUSE. Run two sweeps yourself: grep the comments
+   for excuse words (TODO, FIXME, hack, workaround, for now, temporary), and
+   look up every `[Symbol]` and file path a comment names. Hold back any
+   TAUTOLOGY that gives a reason or names a platform (because, so, never,
+   must, iOS, a `#123`): leave it under the ratchet for a later pass.
+5. **Guard the deletions.** Skip lines inside a multi-line string or a
+   heredoc. A bare trailing `//` is the Dart formatter's marker, not a
+   comment. Re-check each block's text against the file before deleting, since
+   an earlier edit shifts line numbers.
+6. **Write the records, then delete.** Group the DECISIONs that name a
+   platform, a vendor, a bug or an owner ruling into a few records by subject,
+   each entry headed by its file and the line of code it sat on, in the
+   comment's own words. Fix any doc that pointed at a comment ("the snippet is
+   on `foo`"). Doc comments that only state a contract stay under the ratchet
+   until a later pass names or tests them.
+7. **Format, run the full check, lower the baseline**, and report the counts
+   per verdict, the issues, the records and what the baseline still holds.
 
 ## Examples
 
-- `// loop over the lanes` → KILL.
-- `// merged PRs are cached 10 min; on error treat as not merged` → RESHAPE:
-  `MERGED_TTL_MS`, and a test for the error path.
-- `// spawnSync blocks the event loop, so an in-process server cannot answer`
-  → KEEP 2.
+- `// loop over the lanes` → TAUTOLOGY.
+- `/// Values come from docs/design/system.md.` and the file is gone → STALE.
+- `// TODO(settings): open the sheet once it is designed` on a key that does
+  nothing → EXCUSE: an issue.
+- `// merged PRs are cached 10 min; on error treat as not merged` → DECISION,
+  in code: `MERGED_TTL_MS`, and a test for the error path.
+- `// iOS ignores edge deferral while the home indicator is auto-hidden` →
+  DECISION, in `docs/adr/`.
 
 Adapted from pstack's `no-comments` and its Comment Sicko agent
-(cursor/plugins, MIT, Lauren Tan).
+(cursor/plugins, MIT, Lauren Tan): its fresh-eyes classifier whose report the
+lead audits, and its rule that a constraint is encoded, not annotated. Added
+here: the four verdicts, issues for excuses, records for decisions and the
+ratchet.
