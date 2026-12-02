@@ -64,7 +64,8 @@ Only when the user names the repo or a directory. Work in a worktree.
    must, iOS, a `#123`): leave it under the ratchet for a later pass.
 5. **Guard the deletions.** Skip lines inside a multi-line string or a
    heredoc. A bare trailing `//` is the Dart formatter's marker, not a
-   comment. Re-check each block's text against the file before deleting, since
+   comment. A comment that is the only thing in a block (an empty `catch`)
+   keeps a lint quiet: reshape the block or leave the comment. Re-check each block's text against the file before deleting, since
    an earlier edit shifts line numbers.
 6. **Write the records, then delete.** Group the DECISIONs that name a
    platform, a vendor, a bug or an owner ruling into a few records by subject,
