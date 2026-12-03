@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# testflight-setup <app id>   make one App Store Connect app match the Coduo TestFlight standard.
+# Safe to run again: it only adds what is missing. ASC=<command> runs asc through a wrapper.
+set -euo pipefail
+app=${1:-}
+[[ "$app" =~ ^[0-9]+$ ]] || { echo "usage: testflight-setup <app id>   (ASC=<wrapper> to sign asc in)" >&2; exit 1; }
+read -r -a asc <<<"${ASC:-asc}"
+group_name=Internal
+json() { "${asc[@]}" "$@" --output json 2>/dev/null; }
+py() { python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
+
+group=$(json testflight groups list --app "$app" --paginate |
+  py "print(next((g['id'] for g in d['data'] if g['attributes']['name']=='$group_name' and g['attributes']['isInternalGroup']), ''))")
+if [[ -z "$group" ]]; then
+  group=$(json testflight groups create --app "$app" --name "$group_name" --internal --access-all-builds --feedback-enabled |
+    py "print(d['data']['id'])")
+  echo "created group $group_name ($group)"
+else
+  echo "group $group_name ($group) already there"
+fi
+
+have=$(json testflight testers list --app "$app" --group "$group" --paginate |
+  py "print('\n'.join(t['attributes']['email'].lower() for t in d['data']))")
+for email in $(json users list --paginate | py "print('\n'.join(u['attributes']['username'].lower() for u in d['data']))"); do
+  if grep -qxF "$email" <<<"$have"; then echo "tester $email already in $group_name"; continue; fi
+  json testflight testers add --app "$app" --email "$email" --group "$group" >/dev/null
+  echo "added tester $email"
+done
+
+for build in $(json builds list --app "$app" --processing-state VALID --exclude-expired --paginate | py "print('\n'.join(b['id'] for b in d['data']))"); do
+  state=$(json testflight distribution view --build-id "$build" | py "print(d['data'][0]['attributes']['internalBuildState'])")
+  [[ "$state" == MISSING_EXPORT_COMPLIANCE ]] || continue
+  json builds update --build-id "$build" --uses-non-exempt-encryption=false >/dev/null
+  echo "build $build: marked exempt from export compliance"
+done
+echo "testflight-setup: app $app matches the standard"
