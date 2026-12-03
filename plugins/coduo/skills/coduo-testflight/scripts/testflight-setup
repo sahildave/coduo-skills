@@ -6,30 +6,32 @@ app=${1:-}
 [[ "$app" =~ ^[0-9]+$ ]] || { echo "usage: testflight-setup <app id>   (ASC=<wrapper> to sign asc in)" >&2; exit 1; }
 read -r -a asc <<<"${ASC:-asc}"
 group_name=Internal
-json() { "${asc[@]}" "$@" --output json 2>/dev/null; }
+json() { "${asc[@]}" "$@" --output json; }
 py() { python3 -c "import json,sys; d=json.load(sys.stdin); $1"; }
 
-group=$(json testflight groups list --app "$app" --paginate |
-  py "print(next((g['id'] for g in d['data'] if g['attributes']['name']=='$group_name' and g['attributes']['isInternalGroup']), ''))")
+groups=$(json testflight groups list --app "$app" --paginate)
+group=$(py "print(next((g['id'] for g in d['data'] if g['attributes']['name']=='$group_name' and g['attributes']['isInternalGroup']), ''))" <<<"$groups")
 if [[ -z "$group" ]]; then
-  group=$(json testflight groups create --app "$app" --name "$group_name" --internal --access-all-builds --feedback-enabled |
-    py "print(d['data']['id'])")
+  created=$(json testflight groups create --app "$app" --name "$group_name" --internal --access-all-builds --feedback-enabled)
+  group=$(py "print(d['data']['id'])" <<<"$created")
   echo "created group $group_name ($group)"
 else
   echo "group $group_name ($group) already there"
 fi
 
-have=$(json testflight testers list --app "$app" --group "$group" --paginate |
-  py "print('\n'.join(t['attributes']['email'].lower() for t in d['data']))")
-for email in $(json users list --paginate | py "print('\n'.join(u['attributes']['username'].lower() for u in d['data']))"); do
+testers=$(json testflight testers list --app "$app" --group "$group" --paginate)
+have=$(py "print('\n'.join(t['attributes']['email'].lower() for t in d['data']))" <<<"$testers")
+users=$(json users list --paginate)
+for email in $(py "print('\n'.join(u['attributes']['username'].lower() for u in d['data']))" <<<"$users"); do
   if grep -qxF "$email" <<<"$have"; then echo "tester $email already in $group_name"; continue; fi
   json testflight testers add --app "$app" --email "$email" --group "$group" >/dev/null
   echo "added tester $email"
 done
 
-for build in $(json builds list --app "$app" --processing-state VALID --exclude-expired --paginate | py "print('\n'.join(b['id'] for b in d['data']))"); do
-  state=$(json testflight distribution view --build-id "$build" | py "print(d['data'][0]['attributes']['internalBuildState'])")
-  [[ "$state" == MISSING_EXPORT_COMPLIANCE ]] || continue
+builds=$(json builds list --app "$app" --processing-state VALID --exclude-expired --paginate)
+for build in $(py "print('\n'.join(b['id'] for b in d['data']))" <<<"$builds"); do
+  detail=$(json testflight distribution view --build-id "$build")
+  [[ "$(py "print(d['data'][0]['attributes']['internalBuildState'])" <<<"$detail")" == MISSING_EXPORT_COMPLIANCE ]] || continue
   json builds update --build-id "$build" --uses-non-exempt-encryption=false >/dev/null
   echo "build $build: marked exempt from export compliance"
 done
