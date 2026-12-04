@@ -22,7 +22,8 @@ pieces one at a time.
 **This PR only.** Other agents and AFK runs share this machine and often this
 clone. Touch this PR's branch, this PR's worktree, the issues this PR shipped,
 and the step branches folded into it (a branch whose tip is one of this PR's
-commits, Step 4). Anything else you notice goes in the report, not in a delete.
+commits, Step 4; one with a worktree only after the user confirms). Anything
+else you notice goes in the report, not in a delete.
 
 Several PRs in one request ("merge all 3"): run the steps once per PR, in
 order, and write one report.
@@ -132,17 +133,21 @@ git push origin --delete <head>        # skip if the remote branch is already go
 - **Squash merge:** `-d` refuses because the branch's commits are not ancestors
   of the base. The PR's `MERGED` state is the proof; use `-D`.
 - **Step branches go too.** Stacked branches folded into this PR before its
-  squash never get a PR of their own, so nothing else removes them. Run the
-  same teardown (dirty check, worktree, parent, DerivedData, `-D`, remote) for
-  every local branch whose tip is one of this PR's own commits. Match on
-  membership, not ancestry: a fresh worktree on an old base commit is an
-  ancestor of every later PR head.
+  squash never get a PR of their own, so nothing else removes them. List every
+  local branch whose tip is one of this PR's own commits. Match on membership,
+  not ancestry: a fresh worktree on an old base commit is an ancestor of every
+  later PR head. If `gh` printed no commits, stop.
 
   ```bash
-  gh pr view <pr> --json commits -q '.commits[].oid' > /tmp/pr-commits
-  git for-each-ref --format='%(objectname) %(refname:short)' refs/heads |
-    grep -F -f /tmp/pr-commits | cut -d' ' -f2 | grep -vx '<head>'
+  awk 'NR==FNR{s[$1];next} $1 in s{print $2}' \
+    <(gh pr view <n> --json commits -q '.commits[].oid') \
+    <(git for-each-ref --format='%(objectname) %(refname:short)' refs/heads) |
+    grep -vx '<head>'
   ```
+
+  A listed branch with no worktree: `git branch -D` it and delete it on the
+  remote. One with a worktree may be a live next step cut from a PR commit:
+  name it in the report and run the full teardown only after the user confirms.
 - **The parent folder goes with the worktree.** A worktree usually sits one
   level down, `<parent>/<repo>`, and a project that builds just outside its
   checkout (`target-dir = "../.atlas-target"`) fills `<parent>` with 3–20 GB of
@@ -191,7 +196,8 @@ Four lines per PR:
 - **Merged:** PR link, merge method, short SHA (or "already merged").
 - **Issues:** closed, as links; still open, each with its reason; follow-ups
   already filed.
-- **Removed:** worktree path, local branch, remote branch, plus anything you
+- **Removed:** worktree path, local branch, remote branch, step branches
+  (and any with a worktree, awaiting confirmation), plus anything you
   left alone and why.
 
 ## Sweep: stale branches and worktrees
