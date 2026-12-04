@@ -58,8 +58,9 @@ Only when the user names the repo or a directory. Work in a worktree.
    from the repo's check (`scripts/check`, or a test that runs it). Add one
    line to AGENTS.md. `--update` only lowers the baseline; the check also
    fails when a file is under its count, until `--update` is run. The lint skips license
-   headers (a leading block counts as one only when every sentence in it is
-   license text) and tool directives, and counts JSX `{/* */}` and a trailing
+   headers (a leading block counts as one only when every sentence of three or
+   more words in it is license text, so a note inside it is counted; an
+   Xcode-template file header is a note) and tool directives, and counts JSX `{/* */}` and a trailing
    `/* */` after code; a kept contract doc comment stays in the baseline. A
    newer copy of the script can find comments the old one missed: prune them
    in the same change, since the baseline cannot go up.
