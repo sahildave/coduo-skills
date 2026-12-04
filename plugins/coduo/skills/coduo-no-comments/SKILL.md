@@ -58,8 +58,11 @@ Only when the user names the repo or a directory. Work in a worktree.
    from the repo's check (`scripts/check`, or a test that runs it). Add one
    line to AGENTS.md. `--update` only lowers the baseline; the check also
    fails when a file is under its count, until `--update` is run. The lint skips license
-   headers and tool directives; a kept contract doc comment stays in the
-   baseline.
+   headers (a leading block counts as one only when every sentence in it is
+   license text) and tool directives, and counts JSX `{/* */}` and a trailing
+   `/* */` after code; a kept contract doc comment stays in the baseline. A
+   newer copy of the script can find comments the old one missed: prune them
+   in the same change, since the baseline cannot go up.
 2. **List every comment** with `scripts/no-comments --show <file>` and group
    consecutive lines into blocks with ids. Write batches of about 250 blocks.
 3. **Classify** with one `reader` sub-agent on Sonnet per batch, in parallel.
