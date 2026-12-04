@@ -20,8 +20,9 @@ checkout sits on an up-to-date base. They should never have to ask for the
 pieces one at a time.
 
 **This PR only.** Other agents and AFK runs share this machine and often this
-clone. Touch this PR's branch, this PR's worktree, and the issues this PR
-shipped. Anything else you notice goes in the report, not in a delete.
+clone. Touch this PR's branch, this PR's worktree, the issues this PR shipped,
+and the step branches folded into it (a branch whose tip is one of this PR's
+commits, Step 4). Anything else you notice goes in the report, not in a delete.
 
 Several PRs in one request ("merge all 3"): run the steps once per PR, in
 order, and write one report.
@@ -129,8 +130,19 @@ git push origin --delete <head>        # skip if the remote branch is already go
 - **Dirty worktree:** stop and show the changes. Never `--force` over them.
   They may belong to a live agent.
 - **Squash merge:** `-d` refuses because the branch's commits are not ancestors
-  of the base. Check that `git diff origin/<base>...<head> --stat` is empty,
-  then use `-D`.
+  of the base. The PR's `MERGED` state is the proof; use `-D`.
+- **Step branches go too.** Stacked branches folded into this PR before its
+  squash never get a PR of their own, so nothing else removes them. Run the
+  same teardown (dirty check, worktree, parent, DerivedData, `-D`, remote) for
+  every local branch whose tip is one of this PR's own commits. Match on
+  membership, not ancestry: a fresh worktree on an old base commit is an
+  ancestor of every later PR head.
+
+  ```bash
+  gh pr view <pr> --json commits -q '.commits[].oid' > /tmp/pr-commits
+  git for-each-ref --format='%(objectname) %(refname:short)' refs/heads |
+    grep -F -f /tmp/pr-commits | cut -d' ' -f2 | grep -vx '<head>'
+  ```
 - **The parent folder goes with the worktree.** A worktree usually sits one
   level down, `<parent>/<repo>`, and a project that builds just outside its
   checkout (`target-dir = "../.atlas-target"`) fills `<parent>` with 3–20 GB of
@@ -166,7 +178,8 @@ git push origin --delete <head>        # skip if the remote branch is already go
   is on some other branch or has changes, it is someone's live work. Leave it
   and say so.
 
-**Done when** neither `git worktree list` nor `git branch -a` shows `<head>`,
+**Done when** neither `git worktree list` nor `git branch -a` shows `<head>` or
+any step branch whose tip is one of the PR's commits,
 its parent folder is gone or named in the report with its contents,
 and the main checkout is on `<base>` at `origin/<base>`, or you left it alone
 and gave the reason.
@@ -197,7 +210,9 @@ git worktree list
 
 Put each branch into one class and show the evidence:
 - **Merged-dead:** `git merge-base --is-ancestor <branch> origin/<base>`
-  succeeds, or it was squash-merged and its diff against the base is empty.
+  succeeds, or its tip is one of a merged PR's commits
+  (`gh pr view <n> --json commits` for the recent merged PRs). A diff against
+  the base never comes out empty after a squash, so don't use one.
 - **Ahead, needs a PR:** has commits ahead of the base and no open PR. Propose
   the PR.
 - **Live:** an open PR, a worktree with changes, a branch an AFK run or another
