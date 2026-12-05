@@ -16,7 +16,7 @@ Every comment gets one:
 | --- | --- | --- |
 | TAUTOLOGY | Restates names, a signature or the next line. Narration, dividers, template boilerplate, commented-out code. | Delete. |
 | STALE | Names code, a file or a behaviour that is gone. Check with grep before you say so. | Delete. |
-| EXCUSE | Admits a hack in our code: TODO, "for now", a swallowed error, a magic sleep, a second copy, a suppressed lint that catches real bugs. | Fix it now if the fix is a few lines in files you already touch. Otherwise file an issue that says what done looks like. Then delete. |
+| EXCUSE | Admits a hack in our code: TODO, "for now", a swallowed error (an empty `catch`, or one holding only a comment), a magic sleep, a second copy, a suppressed lint that catches real bugs. | Fix it now if the fix is a few lines in files you already touch. Otherwise file an issue that says what done looks like. Then delete. |
 | DECISION | A fact a reader of the code alone would lose: a platform, vendor or dependency limit, an owner ruling, the bug a line guards, an ordering or retention rule. | Say it in code first: a name, a named constant (`MERGED_TTL_MS`), a type, or a test that pins it. If code cannot carry it, move the comment's own words into `docs/adr/`. Then delete. |
 | KEEP | A license or copyright header. A line a tool reads: `// ignore:`, a lint, format or coverage pragma, a shebang, a formatter's bare `//`. An existing doc comment on a public API that states its contract. | Keep, in both modes. A new one is not added (Mode 1). |
 
@@ -77,9 +77,14 @@ Only when the user names the repo or a directory. Work in a worktree.
    must, iOS, a `#123`): leave it under the ratchet for a later pass.
 5. **Guard the deletions.** Skip lines inside a multi-line string or a
    heredoc. A bare trailing `//` is the Dart formatter's marker, not a
-   comment. A comment that is the only thing in a block (an empty `catch`)
-   keeps a lint quiet: reshape the block or leave the comment. Re-check each block's text against the file before deleting, since
-   an earlier edit shifts line numbers.
+   comment. Before deleting, list every block whose only content is a
+   comment (`catch`, `on X`, an empty `if`): deleting the comment leaves an
+   empty block the analyzer flags. Never keep the comment as the fix: it is
+   an EXCUSE. Reshape the block so the code says what happens (`continue`, a
+   guard, a narrower exception type that acts, `Future.ignore()` on a call
+   whose failure is meant to be dropped), and run the package tests, since a
+   guard can miss a case the catch caught. Re-check each block's text against
+   the file before deleting, since an earlier edit shifts line numbers.
 6. **Write the records, then delete.** Group the DECISIONs that name a
    platform, a vendor, a bug or an owner ruling into a few records by subject,
    each entry headed by its file and the line of code it sat on, in the
