@@ -8,7 +8,7 @@ description: |
   same TestFlight groups and encryption answer. Use for "send <app> to TestFlight",
   "upload a build", setting up a new app or repo for cloud TestFlight builds, a failed
   Xcode Cloud or Depot TestFlight run, a renumbered build, a build stuck at "Missing
-  Compliance", or a team member who can't see a build. App Review is `coduo-release`.
+  Compliance", or a team member who can't see a build. Not for App Review submission.
 ---
 
 # Coduo TestFlight
@@ -71,6 +71,22 @@ its "next build number" is set only by hand in App Store Connect. So:
 Keep the shared hook folder outside any path pattern the repo uses to find apps (`*/ios`
 would count it as an app).
 
+## Set up a new repo
+
+The reference implementation is `Coduo-Studio/coduo-games` (Flutter). Copy these files
+from it and change only what the table says:
+
+| Copy | Change per repo |
+|---|---|
+| `scripts/testflight` | How it finds an app (`<app>/pubspec.yaml`, `<app>/stores.env` with `ASC_APP_ID`), the version source, and the Actions URL it prints without `gh` |
+| `scripts/testflight-ci` | The version source, and the workspace and scheme (`<app>/ios/Runner.xcworkspace`, `Runner`) |
+| `scripts/xcode-cloud` | The post-clone toolchain steps (SwiftUI needs none beyond resolving packages) |
+| `scripts/xcodebuild-signed`, `scripts/infisical-login`, `scripts/asc` | The Infisical domain, and the path that holds the API key and certificate (`/admin`) |
+| `factory/xcode_cloud/ci_scripts/` | Nothing. Copy it to each app's `ci_scripts` beside the Xcode project, and add a repo check that each copy matches |
+| `.github/workflows/testflight.yml` | The toolchain step, and the repo variable `INFISICAL_IDENTITY_ID` |
+
+Then follow "Set up a team" below for anything the team does not have yet.
+
 ## Set up a new app
 
 1. Open the app's workspace in Xcode once: Integrate > Create Workflow, accept the
@@ -124,7 +140,7 @@ as an App Store Connect user first, then run the script for each app.
   Depot's GitHub App on the org and turn macOS on, or `depot-macos-26` jobs stay queued
   with no error.
 
-## Costs
+## Costs (as of 2026-12-07)
 
 - Xcode Cloud: 25 compute hours a month per team, no rollover. A Flutter archive takes
   about 8 minutes.
@@ -132,12 +148,12 @@ as an App Store Connect user first, then run the script for each app.
   macOS second as 20 billable seconds. Read real use with an organization token:
   `depot usage breakdown --product github-actions --group-by job --start <t> --end <t>`.
 
-## Known failures
+## Known failures (as of 2026-12-07)
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | A CI step exits 1 with no message | `read -r -a x < <(cmd)` returns 1 at end of input without a newline, and `set -e` exits | Add `\|\| (( ${#x[@]} ))` after the read, and `trap 'echo "line $LINENO failed: $BASH_COMMAND" >&2' ERR` to CI scripts |
 | "Runner has conflicting provisioning settings" | `CODE_SIGN_IDENTITY="Apple Distribution"` on an automatically signed archive | Archive with automatic signing, `-allowProvisioningUpdates` and the API key; the export signs for distribution |
-| ITMS-90725 email after a Depot upload | `depot-macos-26` stops at Xcode 26.6, which ships the iOS 26.5 SDK | Accepted until April 2027, and the job warns. Xcode Cloud builds with Latest Release |
+| ITMS-90725 email after a Depot upload | On 2026-12-07 `depot-macos-26` stopped at Xcode 26.6, which ships the iOS 26.5 SDK | Accepted until April 2027, and the job warns. Xcode Cloud builds with Latest Release (27.2 on that date) |
 | The TestFlight build number is the Xcode Cloud run count | The workflow has a TestFlight distribution step | Remove it; upload from `ci_post_xcodebuild.sh` |
 | The script says no Depot run started, but one did | HEAD moved between the check and the tag push | Tag the sha the script checked, never `HEAD` at push time |
