@@ -66,6 +66,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 | Run it unattended | `coduo-afk` | A branch, one verified commit per ticket, a PR |
 | Park and resume | `coduo-afk-park` | A resume note on each epic's PR |
 | Land it | `coduo-land-pr` | Merged PR, closed issues, no leftover branches or worktrees |
+| Send a build to TestFlight | `coduo-testflight` | A cloud build from a pushed commit, processed in TestFlight with the repo's build number |
 | Release a Mac app | `coduo-release-mac-app` | One local command from a pushed commit to a signed, notarized, published build and a verified update feed |
 | Set up Mac app testing | `coduo-mac-test-setup` | An owner-run wizard for staging test accounts, the test sign-in and a probe that production stays off |
 
@@ -78,7 +79,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 - `coduo-tasks` — write a `tasks/` folder for an overnight run with no tracker and no PRs.
 - `coduo-housekeeping` — close shipped-but-open tickets, file untracked work, and route what is left to an agent or a person.
 - `coduo-secret-paste` — have the owner paste a secret into Infisical (and Depot CI) from a real terminal, so no agent ever sees the value.
-- `coduo-testflight` — give an app the standard TestFlight setup with one script: an `Internal` group with every App Store Connect user, and no build left at Missing Compliance.
+- `coduo-testflight` — send a pushed commit to TestFlight in the cloud (Xcode Cloud's free hours first, Depot's macOS runner past them, one build number sequence), and give each app the standard TestFlight groups and encryption answer.
 - `coduo-debate` — settle a plan or diagnosis by debating it with an independent sub-agent until you agree.
 - `karpathy-guidelines` — baseline coding discipline: surgical changes, minimal solutions, stated assumptions, verifiable steps. Adapted from [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills).
 - `setup-coduo-toolchain` — install lint, format and type checks on the base branch so unattended lanes inherit them.
