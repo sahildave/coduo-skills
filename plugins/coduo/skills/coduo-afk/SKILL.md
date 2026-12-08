@@ -163,7 +163,7 @@ stopped with the failure quoted.
 From the main checkout, detached:
 
 ```bash
-nohup afk epic 232 --base=<base> --worktree --instructions="<string>" > ~/.afk-claude/launch-232.log 2>&1 &
+nohup afk epic 232 --base=<base> --worktree --instructions="<string>" > ~/.afk-claude/launch-232.log 2>&1 & echo $! > ~/.afk-claude/launch-232.pid
 ```
 
 Use the log path your launch line names, if it names one. Drop `--instructions` when there
@@ -182,9 +182,10 @@ are none.
 
 Then, in the same turn:
 
-1. Confirm it is running: `pgrep -f "afk.mjs epic 232"` and the log (the wrapper runs `afk.mjs`, so "afk epic"
-   never appears in the command line). An exit in seconds can be
-   correct (Phase 4).
+1. Confirm it is running: `afk ps --epic=232`. Until the run writes state (plan review runs
+   first), it prints `no state recorded for #232 yet`, or `EXITED` with an old state age on a
+   relaunch; then `kill -0 $(cat ~/.afk-claude/launch-232.pid)` decides. Never call a run dead
+   from `pgrep` or a log tail. An exit in seconds can be correct (Phase 4).
 2. Read the instructions back from state. If they are missing, stop and report: a run
    without the user's constraint looks the same as one with it.
    ```bash
@@ -193,7 +194,7 @@ Then, in the same turn:
    A restart needs no `--instructions`: state wins, and a different string is refused. New
    instructions mean a new run.
 3. Arm the check-in: `sleep 1800` with `run_in_background: true`. When it fires, run
-   `afk status` and `tail -40 <epic checkout>/.afk/agent-auto.log`, post five lines at most
+   `afk ps --epic=<n>`, `afk status` and `tail -40 <epic checkout>/.afk/agent-auto.log`, post five lines at most
    (elapsed and tally, lanes in flight and for how long, what changed since the last one or
    "no change since HH:MM", any gate with its filled-in command), and re-arm. Stop re-arming
    when the epic closes, when it parks on a gate you reported, or when the user says so. If
@@ -254,7 +255,7 @@ blocker and major findings, a fix gate, and posts the closeout on the PR and the
 review session died (`agent_failed`, `auth_failed`). Fixes made after that appear in no
 comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkout> && afk …`.
 
-1. **Wait out a live fixer.** While `pgrep -f agent-fix-232` finds it, the log sits at the
+1. **Wait out a live fixer.** While `afk ps --epic=232` shows `phase: closeout fix`, the log sits at the
    closeout verifier for ten minutes or more. That is not a stall.
 2. **Read the records**: `.afk/verifier/232/report.json`, `.afk/fixer/232/report.json`
    (`fixed`, `deferred`, `notQueued`) and `.afk/fixer/232/gate.json`. A gate the verifier
