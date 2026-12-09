@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() {
+  printf 'build-keychain: %s\n' "$*" >&2
+  exit 1
+}
+
+[ $# -ge 3 ] || die "usage: build-keychain <identity SHA-1> <p12 secret> <p12 password secret> <infisical run flags...>"
+SHA1="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+P12_SECRET="$2"
+P12_PASSWORD_SECRET="$3"
+shift 3
+INFISICAL_FLAGS=("$@")
+
+BUILD_KEYCHAIN="$HOME/Library/Keychains/coduo-build.keychain-db"
+BUILD_KEYCHAIN_PASS="$HOME/Library/Keychains/coduo-build.pass"
+LOGIN_KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
+LOCK_AFTER_SECONDS=3600
+SECRETS="$(mktemp -d)"
+trap 'rm -rf "$SECRETS"' EXIT
+
+open_build_keychain() {
+  if [ -f "$BUILD_KEYCHAIN" ] && [ ! -f "$BUILD_KEYCHAIN_PASS" ]; then
+    die "$BUILD_KEYCHAIN exists without $BUILD_KEYCHAIN_PASS; it holds other projects' certificates, so it is left alone."
+  fi
+  if [ ! -f "$BUILD_KEYCHAIN" ]; then
+    (umask 077 && openssl rand -base64 24 | tr -d '\n' >"$BUILD_KEYCHAIN_PASS")
+    security create-keychain -p "$(cat "$BUILD_KEYCHAIN_PASS")" "$BUILD_KEYCHAIN"
+  fi
+  security unlock-keychain -p "$(cat "$BUILD_KEYCHAIN_PASS")" "$BUILD_KEYCHAIN" \
+    || die "could not unlock $BUILD_KEYCHAIN with $BUILD_KEYCHAIN_PASS."
+  security set-keychain-settings -l -u -t "$LOCK_AFTER_SECONDS" "$BUILD_KEYCHAIN"
+  local others=() keychain
+  while IFS= read -r keychain; do
+    keychain="$(printf '%s' "$keychain" | sed -e 's/^ *"//' -e 's/"$//')"
+    case "$keychain" in *coduo-build* | *login.keychain*) ;; *) others+=("$keychain") ;; esac
+  done < <(security list-keychains -d user)
+  security list-keychains -d user -s "$BUILD_KEYCHAIN" "$LOGIN_KEYCHAIN" ${others[@]+"${others[@]}"}
+}
+
+secret() { infisical run "${INFISICAL_FLAGS[@]}" --silent -- printenv "$1" || true; }
+
+has_identity() {
+  local identities
+  identities="$(security find-identity -v -p codesigning "$BUILD_KEYCHAIN")"
+  grep -qiF " $SHA1 " <<<"$identities"
+}
+
+import_identity() {
+  has_identity && return 0
+  (umask 077 && secret "$P12_SECRET" >"$SECRETS/p12.b64" \
+    && secret "$P12_PASSWORD_SECRET" | tr -d '\n' >"$SECRETS/p12.pw")
+  if [ ! -s "$SECRETS/p12.b64" ] || [ ! -s "$SECRETS/p12.pw" ]; then
+    die "the build keychain has no identity $SHA1, and $P12_SECRET or $P12_PASSWORD_SECRET is missing from Infisical (${INFISICAL_FLAGS[*]})."
+  fi
+  (umask 077 && base64 -d <"$SECRETS/p12.b64" >"$SECRETS/identity.p12")
+  security import "$SECRETS/identity.p12" -k "$BUILD_KEYCHAIN" -P "$(cat "$SECRETS/p12.pw")" \
+    -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$(cat "$BUILD_KEYCHAIN_PASS")" "$BUILD_KEYCHAIN" >/dev/null
+  has_identity || die "$P12_SECRET holds no identity with SHA-1 $SHA1."
+}
+
+open_build_keychain
+import_identity
