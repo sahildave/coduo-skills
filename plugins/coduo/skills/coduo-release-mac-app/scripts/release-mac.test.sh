@@ -174,6 +174,7 @@ cat >"$TMP/bin/xcodebuild" <<'STUB'
 #!/usr/bin/env bash
 echo "xcodebuild $*" >>"$TOOL_LOG"
 [ -f "$DEFAULTS_STORE" ] || echo "xcodebuild ran with the Xcode accounts hidden" >>"$TOOL_LOG"
+[ -z "${INFISICAL_TOKEN+x}${GH_TOKEN+x}" ] && echo "xcodebuild ran with no tokens" >>"$TOOL_LOG"
 [ "$XCODEBUILD_FAIL" = "$1" ] && exit 65
 prev=""
 for a in "$@"; do
@@ -261,6 +262,7 @@ dry_run() {
   printf '%s' "$XCODE_ACCOUNTS" >"$DEFAULTS_STORE"
   out="$(cd "$TMP/rel" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} --dry-run 2>&1)"
   code=$?
+  printf '%s\n' "$out" >"$TMP/last-run.out"
   if [ "$code" = "$2" ] && grep -qF -- "$3" <<<"$out"; then
     echo "ok   $1 (exit $code)"
   else
@@ -282,6 +284,7 @@ else
 fi
 
 GH_DRAFT=missing dry_run "dry run with no release finishes" 0 "nothing published"
+logged "the build keychain locks itself after a while and on sleep" 'security set-keychain-settings -l -u -t [0-9]+ .*/coduo-build\.keychain-db'
 logged "notarytool got the API key" 'xcrun notarytool submit .*/WalkieTalkie_1\.2\.3_universal\.dmg --key [^ ]+ --key-id STUBKEYID --issuer stub-issuer --wait'
 logged "the .p8 was private while notarytool read it" 'key file private: '
 logged "the DMG was stapled" 'xcrun stapler staple .*_universal\.dmg'
@@ -291,6 +294,7 @@ logged "archive got the literal build settings" 'xcodebuild archive .*WALKIE_POS
 logged "archive read the build secrets from an xcconfig" 'xcodebuild archive .*-xcconfig [^ ]+\.xcconfig'
 logged "the build secrets xcconfig was private while xcodebuild read it" '^xcconfig mode 600$'
 grep -q 'phc_stub_secret' "$TOOL_LOG" && fail "a build secret reached the xcodebuild command line"
+grep -q 'add-mask' "$TMP/last-run.out" && fail "a local run printed a build secret to mask"
 grep -qxF 'WALKIE_POSTHOG_KEY = phc_stub_secret/$()/tail' "$TMP_XCCONFIG" 2>/dev/null \
   || fail "the xcconfig lacks the secret from its own path, // kept from starting a comment"
 logged "the signed xcodebuild ran with the Xcode accounts hidden" 'xcodebuild ran with the Xcode accounts hidden'
@@ -320,6 +324,10 @@ GH_DRAFT=missing ASSETS="Name: DemoPreview" dry_run "a DemoPreview asset stops t
 GH_DRAFT=missing NOTARY_STATUS=Invalid dry_run "a notary verdict other than Accepted stops" 1 "notarytool answered 'Invalid'"
 GH_DRAFT=missing SPCTL=sigpipe dry_run "spctl hitting a closed pipe is no false stop" 0 "nothing published"
 GH_DRAFT=missing SPCTL=rejected dry_run "Gatekeeper rejection still stops" 1 "Gatekeeper"
+git -C "$TMP/rel" tag v1.2.3 "$(git -C "$TMP/rel" -c user.name=t -c user.email=t@t commit-tree "HEAD^{tree}" -m other)" && git -C "$TMP/rel" push -q origin v1.2.3 2>/dev/null
+GH_DRAFT=missing dry_run "a version already tagged elsewhere stops" 1 "exists on another commit"
+grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "the tag check ran only after the archive"
+git -C "$TMP/rel" push -q origin --delete v1.2.3 2>/dev/null && git -C "$TMP/rel" tag -d v1.2.3 >/dev/null
 
 for cfg in nocloud depot legacy; do mkdir -p "$TMP/cfg/$cfg/release"; done
 jq 'del(.build_settings, .build_secrets)' "$TMP/rel/release/mac.json" >"$TMP/cfg/nocloud/release/mac.json"
@@ -353,6 +361,8 @@ CI=true DRY_ARGS=--ci INFISICAL_TOKEN=t GH_TOKEN=t GH_DRAFT=missing \
 logged "CI makes a throwaway keychain" 'security create-keychain -p [^ ]+ .*/coduo-ci\.keychain-db'
 logged "CI puts it first" 'security list-keychains -d user -s .*/coduo-ci\.keychain-db /Library/Keychains/Other\.keychain-db$'
 grep -q 'coduo-build' "$TOOL_LOG" && fail "CI touched the build keychain"
+grep -qxF '::add-mask::phc_stub_secret//tail' "$TMP/last-run.out" || fail "CI did not mask a build secret before xcodebuild printed its xcconfig"
+grep -q 'xcodebuild ran with no tokens' "$TOOL_LOG" || fail "xcodebuild ran with INFISICAL_TOKEN or GH_TOKEN in its environment"
 no_secrets_left
 CI=true DRY_ARGS=--ci GH_TOKEN=t GH_DRAFT=missing dry_run "CI without an Infisical token stops" 1 "INFISICAL_TOKEN"
 CI=true DRY_ARGS=--ci INFISICAL_TOKEN=t GH_DRAFT=missing dry_run "CI without a GitHub token stops" 1 "GH_TOKEN"

@@ -262,6 +262,7 @@ build_settings() {
     [ -n "$key" ] || continue
     value="$(product_secret "${ref%/*}" "${ref##*/}" | tr -d '[:space:]')"
     [ -n "$value" ] || die "${ref##*/} is missing from Infisical prod ${ref%/*}."
+    [ "$RUN_PATH" != ci ] || printf '::add-mask::%s\n' "$value"
     (umask 077 && printf '%s = %s\n' "$key" "${value//"$XCCONFIG_COMMENT_START"/$XCCONFIG_LITERAL_SLASHES}" >>"$xcconfig")
   done < <(jq -r '.build_secrets // {} | to_entries[] | "\(.key)=\(.value)"' "$CONFIG")
   [ ! -f "$xcconfig" ] || XCCONFIG=(-xcconfig "$xcconfig")
@@ -457,6 +458,10 @@ main() {
   require_ed_key "$info_plist"
   [ "$(plist_value "$info_plist" CFBundleVersion)" = "$(plist_value "$info_plist" CFBundleShortVersionString)" ] \
     || die "CFBundleVersion must equal CFBundleShortVersionString: the update feed sends the release version as sparkle:version."
+  local plist_version
+  plist_version="$(plist_value "$info_plist" CFBundleShortVersionString)"
+  [[ "$plist_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "CFBundleShortVersionString in $info_plist is '$plist_version', not a version like 1.2.3."
+  require_tag_at_head "v$plist_version"
   if [ "$NOTES_MODE" = file ]; then
     local notes
     notes="$(notes_file "$(plist_value "$info_plist" CFBundleShortVersionString)")"
@@ -464,7 +469,7 @@ main() {
   fi
 
   if [ "$RUN_PATH" = depot ]; then
-    release_in_cloud "$(plist_value "$info_plist" CFBundleShortVersionString)"
+    release_in_cloud "$plist_version"
     exit 0
   fi
 
@@ -491,11 +496,11 @@ main() {
 
   local archive="$WORK/$SCHEME.xcarchive" export_dir="$WORK/export"
   hide_xcode_accounts
-  xcodebuild archive "${API_KEY[@]}" -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+  env -u INFISICAL_TOKEN -u GH_TOKEN xcodebuild archive "${API_KEY[@]}" -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
     -destination 'generic/platform=macOS' -archivePath "$archive" -clonedSourcePackagesDirPath "$ROOT/build/spm" \
     ${XCCONFIG[@]+"${XCCONFIG[@]}"} CODE_SIGN_IDENTITY="$SIGNING_SHA1" CODE_SIGN_STYLE=Manual ${BUILD_SETTINGS[@]+"${BUILD_SETTINGS[@]}"}
   export_options >"$WORK/ExportOptions.plist"
-  xcodebuild -exportArchive "${API_KEY[@]}" -archivePath "$archive" -exportPath "$export_dir" \
+  env -u INFISICAL_TOKEN -u GH_TOKEN xcodebuild -exportArchive "${API_KEY[@]}" -archivePath "$archive" -exportPath "$export_dir" \
     -exportOptionsPlist "$WORK/ExportOptions.plist"
   release_xcode_accounts
 

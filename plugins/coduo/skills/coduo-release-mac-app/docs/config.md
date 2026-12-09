@@ -43,7 +43,7 @@ The app repo's whole release setup. `scripts/release-mac` reads it from the root
 | `signing.sha1_prefix` | yes | The pinned identity's SHA-1 must start with this; a pin to another certificate stops the release. |
 | `signing.p12_secret`, `signing.p12_password_secret` | no | Admin secrets holding the identity as a base64 `.p12` and its password. Default `DEVELOPER_ID_G2_P12_B64` and `DEVELOPER_ID_G2_P12_PASSWORD`. |
 | `build_settings` | no | Literal xcodebuild settings added to the archive. |
-| `build_secrets` | no | xcodebuild settings read from Infisical `prod`, each value `<path>/<SECRET_NAME>`. They reach the archive through a private xcconfig, never the command line. A missing one stops the release. |
+| `build_secrets` | no | xcodebuild settings read from Infisical `prod`, each value `<path>/<SECRET_NAME>`. They reach the archive through a private xcconfig, never the command line, and a Depot run masks them in its log. A missing one stops the release. |
 | `forbidden_symbols` | no | Case-insensitive strings that must not appear in `nm` of the Release executable (Debug-only packages). |
 | `forbidden_assets` | no | Names that must not appear in `assetutil --info` of the Release `Assets.car`. |
 | `cloud` | no | `{}`: a release with no flag builds on Depot; `--local` still builds on this Mac. Absent: every release builds on this Mac. |

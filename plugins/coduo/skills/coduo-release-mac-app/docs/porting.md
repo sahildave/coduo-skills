@@ -21,7 +21,7 @@ Open the app's `scripts/release-mac.sh` and note each value below. Every port so
 
 When `profile` is absent, still set `bundle_id` from `project.yml` (the Release `PRODUCT_BUNDLE_IDENTIFIER`).
 
-What the old scripts had that the shared one drops on purpose: a notary keychain profile (the App Store Connect API key replaces it), `scripts/release-keychain` (the script makes the build keychain itself), and Shareling's `staging` argument (any argument but `--dry-run` is refused).
+What the old scripts had that the shared one drops on purpose: a notary keychain profile (the App Store Connect API key replaces it), `scripts/release-keychain` (the script makes the build keychain itself), and Shareling's `staging` argument (only `--dry-run` and `--local` are accepted).
 
 ## 2. Write `release/mac.json`
 
