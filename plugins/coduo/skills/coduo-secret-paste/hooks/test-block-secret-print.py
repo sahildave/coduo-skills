@@ -8,6 +8,11 @@ HOOK = pathlib.Path(__file__).with_name("block-secret-print.py")
 FLAGS = "--env dev --path /web --projectId abc"
 
 BLOCKED = [
+    "cat .env*",
+    "grep -rn KEY .env*",
+    "(cd apps/web && cat .env)",
+    "(cat .env)",
+    "grep -A 2 KEY .env",
     'cat "apps/web/.env.local"',
     "cat .env",
     "cat apps/web/.env.local",
@@ -63,6 +68,12 @@ BLOCKED = [
 ]
 
 ALLOWED = [
+    "grep .env .gitignore",
+    "grep -n '.env' .gitignore",
+    "ls -la | grep .env",
+    "git ls-files | grep .env",
+    "rg '.env' src",
+    'grep -rn ".env.local" src',
     "git status --short | grep -v '^?? .env.local'",
     "grep -c . .env.local 2>/dev/null",
     'cat "apps/web/.env.example"',

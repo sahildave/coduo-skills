@@ -36,7 +36,7 @@ UNPIPED_CAPTURE = re.compile(r"(?:\$\(|`)\s*" + WRAPPERS + r"(?:\S*/)?infisical\
 VALUE_SUBCOMMANDS = {"list", "get", "export"}
 FILE_READERS = r"(cat|head|tail|less|more|bat|grep|rg)\b"
 ENV_FILE_READ = re.compile(STATEMENT_START + FILE_READERS + STATEMENT_REST)
-ENV_FILE = re.compile(r"(?:\S*/)?\.env(?:\.(?!example|sample|template|schema)[\w.-]+)?")
+ENV_FILE = re.compile(r"(?:\S*/)?\.env(?:\.(?!example|sample|template|schema)[\w.*-]*)?\*?")
 PRINTS_NO_MATCHED_LINE = re.compile(r"\s-[A-Za-z]*[qcl]\b|\s--(?:quiet|count|files-with-matches)\b")
 
 
@@ -52,7 +52,7 @@ def mask(pattern, command):
 def is_captured(masked, position, masked_rest):
     before = masked[:position]
     inside_substitution = "$(" in before and before.count("(") > before.count(")")
-    closes_substitution = masked_rest.count(")") > masked_rest.count("(")
+    closes_substitution = "$(" in before and masked_rest.count(")") > masked_rest.count("(")
     return inside_substitution or closes_substitution or before.count("`") % 2 == 1
 
 
@@ -148,7 +148,12 @@ def shell_words(text):
 
 def check_env_file_read(reader, rest, masked_rest, captured):
     arguments, pipe, after_pipe = masked_rest.partition("|")
-    names_a_secret_file = any(ENV_FILE.fullmatch(word) for word in shell_words(rest[: len(arguments)]))
+    words = [word.rstrip(")") for word in shell_words(rest[: len(arguments)])]
+    if reader in {"grep", "rg"} and not any(word in {"-e", "-f"} for word in words):
+        search_pattern = next((word for word in words if not word.startswith("-")), None)
+        if search_pattern in words:
+            words.remove(search_pattern)
+    names_a_secret_file = any(ENV_FILE.fullmatch(word) for word in words)
     if not names_a_secret_file or captured or STDOUT_TO_FILE.search(masked_rest):
         return
     if NAMES_ONLY_PIPE.match(pipe + after_pipe):
