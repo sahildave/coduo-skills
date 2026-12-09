@@ -57,6 +57,11 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
   head SHA and linked issues in its brief. `code-review` is vendored and
   posts nothing; this skill posts its report as a PR comment ending in
   `<!-- coduo-land-pr:reviewed <head-sha> -->`.
+- Where the repo has `docs/feature-map.md`, the brief also asks for the
+  journey IDs the diff changes, or "none, because …". A changed behaviour with
+  no row, or a row whose proof runs only on a stand-in (fixtures, fakes, test
+  ads, a local stub) and names nothing that checks the real thing, is a
+  blocker.
 - The review names a blocker (a Spec miss or a Standards violation it marks
   must-fix): stop before Step 2, list the blockers, and wait. Nits go in the
   comment and do not stop the merge. One review per head SHA: after a fix
@@ -104,7 +109,12 @@ gh issue close <i> --comment "Shipped in #<pr> (<short sha>)."
 
 Close an issue only if the PR actually delivers it. A child whose lane failed
 or stayed gated, or a criterion the closeout marked unmet, stays open with a
-one-line comment saying what is left.
+one-line comment saying what is left. GitHub closes every issue in
+`closingIssuesReferences` at merge even when the PR body says it ships only
+part. Do not reopen such an issue yourself and do not leave it closed in
+silence: list each one in the report with what the PR did not deliver, and ask
+the owner whether to reopen it. In an unattended run, put the list in the run's
+report as an owner decision.
 
 This step files nothing new. Follow-ups were ticketed at closeout under
 `coduo-implement` rule 5 (stubs, and product work too big for the PR). List

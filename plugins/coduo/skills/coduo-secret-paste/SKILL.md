@@ -1,6 +1,6 @@
 ---
 name: coduo-secret-paste
-description: Store a secret the owner pastes into Infisical (and optionally Depot CI) without any agent seeing it. Use whenever the owner must paste an API key, token or password: "paste the key", "store this secret", a new provider token, a rotated credential.
+description: Store a secret the owner pastes into Infisical (and optionally Depot CI) without any agent seeing it. Use whenever the owner must paste an API key, token or password: "paste the key", "store this secret", a new provider token, a rotated credential. Also use to list which secret names an Infisical path holds, or to check a key exists, without printing a value.
 ---
 
 # Coduo secret paste
@@ -28,10 +28,37 @@ again with `--env prod`, only when the owner asks for prod. Never start with pro
 - Never run it through Bash or tell the owner to use Claude Code's `!` prompt. Neither has a
   terminal, so the paste is lost; the script refuses rather than storing an empty value.
 - Never read, print or ask for the value in chat. Name the key and its path only.
-- To check it landed, list key names (`infisical secrets ... -o json | jq -r '.[].secretKey'`),
-  never values.
+- To check it landed, or to see which keys a path holds, run `scripts/secret-names`. It prints
+  each name and the length of its value, never the value, and it is safe through Bash:
+
+  ```bash
+  "<this skill's base directory>/scripts/secret-names" --env dev --path /products/<name> \
+    --project <infisicalProjectId> STRIPE_WEBHOOK_SECRET
+  ```
+
+  With key names it prints only those and exits 1 if one is missing. Never run a bare
+  `infisical secrets` or `infisical export`: both print every value.
 - To copy a secret already in Infisical somewhere else, pipe it
-  (`infisical secrets get --plain --silent | depot ci secrets set --from-stdin`) and never print it.
+  (`infisical secrets get KEY --plain --silent | depot ci secrets set --from-stdin`) and never print it.
+
+## The hook that refuses a printed secret
+
+`hooks/block-secret-print.py` is a PreToolUse hook on Bash. It refuses a bare
+`infisical secrets`, `infisical export` to stdout or a pipe, a `secrets get` that is neither
+captured in `$(…)`, piped nor redirected, `infisical run -- env`, an `echo` of an injected
+variable or of a captured value, a bare `env`, `printenv` or `set`, and `cat`, `head`, `tail` or a
+plain `grep` on a `.env` file (`.env.example` is fine). Each refusal names what to run instead.
+
+The `coduo` plugin registers it in `hooks/hooks.json` with `"onFailure": "block"`, so a crash
+refuses the call. A machine that runs this skill from the store instead (the plugin disabled)
+registers the same entry in `~/.claude/settings.json` under `hooks.PreToolUse`, matcher `Bash`:
+
+```json
+{ "type": "command", "command": "python3 \"$HOME/.agents/skills/coduo-secret-paste/hooks/block-secret-print.py\"", "onFailure": "block" }
+```
+
+After changing a rule, run `python3 hooks/test-block-secret-print.py` from this skill's base directory; add the command shape
+that prompted the change to its `BLOCKED` or `ALLOWED` list first.
 
 ## Tell the owner where the value is
 
