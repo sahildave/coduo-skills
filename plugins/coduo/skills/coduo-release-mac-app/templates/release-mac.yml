@@ -1,0 +1,48 @@
+name: release-mac
+on:
+  push:
+    tags: ['release-mac/depot/**']
+permissions: { contents: write, id-token: write }
+concurrency:
+  group: release-mac-${{ github.ref }}
+jobs:
+  release:
+    runs-on: depot-macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select the newest Xcode
+        run: |
+          best='' bestv=0
+          for app in /Applications/Xcode*.app; do
+            [[ "$app" == *[Bb]eta* ]] && continue
+            v=$(defaults read "$app/Contents/Info" CFBundleShortVersionString 2>/dev/null) || continue
+            [[ $(printf '%s\n%s\n' "$bestv" "$v" | sort -V | tail -1) == "$v" ]] && { best=$app bestv=$v; }
+          done
+          sudo xcode-select -s "$best/Contents/Developer"
+          echo "release-mac: building with $(xcodebuild -version | tr '\n' ' ')"
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install -q xcodegen create-dmg asc
+          npm install -g @infisical/cli@0.45.8
+      - env:
+          INFISICAL_IDENTITY_ID: ${{ vars.INFISICAL_IDENTITY_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          domain=$(jq -r .infisical.domain release/mac.json)
+          jwt=$(curl -sSf -G -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$domain" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r .value)
+          [[ -n "$jwt" && "$jwt" != null ]] || { echo "release-mac: GitHub gave no OIDC token"; exit 1; }
+          echo "::add-mask::$jwt"
+          INFISICAL_TOKEN=$(infisical login --method=oidc-auth --machine-identity-id="$INFISICAL_IDENTITY_ID" \
+            --jwt="$jwt" --domain="$domain" --plain) || {
+            python3 -c 'import sys,json,base64;p=sys.argv[1].split(".")[1];c=json.loads(base64.urlsafe_b64decode(p+"="*(-len(p)%4)));print("release-mac: Infisical refused the OIDC login for", c["sub"], c["aud"], c["iss"])' "$jwt"
+            exit 1; }
+          echo "::add-mask::$INFISICAL_TOKEN"
+          export INFISICAL_TOKEN
+          if [[ "$GITHUB_REF_NAME" == *-dry-run ]]; then scripts/release-mac.sh --ci --dry-run; else scripts/release-mac.sh --ci; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: build/release/dmg/*.dmg*

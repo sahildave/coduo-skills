@@ -21,7 +21,8 @@ The app repo's whole release setup. `scripts/release-mac` reads it from the root
   "build_settings": { "WALKIE_POSTHOG_HOST": "https://eu.i.posthog.com" },
   "build_secrets": { "WALKIE_POSTHOG_KEY": "/products/walkie-talkie/NEXT_PUBLIC_POSTHOG_KEY" },
   "forbidden_symbols": ["dialkit"],
-  "forbidden_assets": ["DemoPreview"]
+  "forbidden_assets": ["DemoPreview"],
+  "cloud": { "asc_app_id": "<App Store Connect app id>" }
 }
 ```
 
@@ -45,6 +46,8 @@ The app repo's whole release setup. `scripts/release-mac` reads it from the root
 | `build_secrets` | no | xcodebuild settings read from Infisical `prod`, each value `<path>/<SECRET_NAME>`. A missing one stops the release. |
 | `forbidden_symbols` | no | Case-insensitive strings that must not appear in `nm` of the Release executable (Debug-only packages). |
 | `forbidden_assets` | no | Names that must not appear in `assetutil --info` of the Release `Assets.car`. |
+| `cloud` | no | Present: a release with no flag builds off this Mac. `{}` builds on Depot only. |
+| `cloud.asc_app_id` | no | The app's App Store Connect id. Set: Xcode Cloud builds while the team is under 1380 of its 1500 free minutes this month, Depot after. Ignored for an app with `build_settings` or `build_secrets`. |
 
 ## What the script assumes of every app
 
@@ -52,3 +55,4 @@ The app repo's whole release setup. `scripts/release-mac` reads it from the root
 - `CFBundleVersion` equals `CFBundleShortVersionString` in the Release Info.plist, and `SUPublicEDKey` is set.
 - Sparkle comes from Swift Package Manager. The archive clones packages into `build/spm`, and `generate_appcast` is taken from there unless `SPARKLE_BIN` or `PATH` has one.
 - The tag is `v<version>`.
+- With `cloud`: `.github/workflows/release-mac.yml` is `templates/release-mac.yml`, and, with `cloud.asc_app_id`, `ci_scripts/` at the repo root is `templates/ci_scripts/`, both byte for byte.

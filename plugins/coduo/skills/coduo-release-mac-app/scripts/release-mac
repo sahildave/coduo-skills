@@ -5,6 +5,11 @@ SKILL_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 XCODE_DOMAIN=com.apple.dt.Xcode
 XCODE_ACCOUNTS_KEY=DVTDeveloperAccountManagerAppleIDLists
 HOLDS_ACCOUNTS_LOCK=0
+XCODE_CLOUD_FREE_MINUTES=1500
+XCODE_CLOUD_BUDGET_MINUTES=1380
+XCODE_CLOUD_WORKFLOW=Release
+DEPOT_WORKFLOW=release-mac
+GITHUB_TOKEN_SECRET=MAC_RELEASE_GITHUB_TOKEN
 
 die() {
   printf 'release-mac: %s\n' "$*" >&2
@@ -36,13 +41,17 @@ load_config() {
   ADMIN_ENV="${ADMIN_ENV:-dev}"
   ADMIN_PATH="$(config .infisical.admin_path)"
   ADMIN_PATH="${ADMIN_PATH:-/admin}"
-  INFISICAL=(--domain "$(config .infisical.domain)" --projectId "$(config .infisical.project_id)")
+  INFISICAL_DOMAIN="$(config .infisical.domain)"
+  INFISICAL=(--domain "$INFISICAL_DOMAIN" --projectId "$(config .infisical.project_id)")
+  CLOUD="$(config .cloud)"
+  ASC_APP_ID="$(config .cloud.asc_app_id)"
   TEAM_ID="$(config .signing.team_id)"
   SHA1_PREFIX="$(config .signing.sha1_prefix | tr '[:lower:]' '[:upper:]')"
   P12_SECRET="$(config .signing.p12_secret)"
   P12_SECRET="${P12_SECRET:-DEVELOPER_ID_G2_P12_B64}"
   P12_PASSWORD_SECRET="$(config .signing.p12_password_secret)"
   P12_PASSWORD_SECRET="${P12_PASSWORD_SECRET:-DEVELOPER_ID_G2_P12_PASSWORD}"
+  EXTRA_SETTINGS="$(jq -r '[.build_settings // {}, .build_secrets // {}] | add | keys | .[]' "$CONFIG")"
   FORBIDDEN_SYMBOLS="$(jq -r '.forbidden_symbols // [] | .[]' "$CONFIG")"
   FORBIDDEN_ASSETS="$(jq -r '.forbidden_assets // [] | .[]' "$CONFIG")"
   DMG_BASE="${NAME// /}"
@@ -116,13 +125,16 @@ profile_installed() {
   return 1
 }
 
+asc_api() {
+  ASC_BYPASS_KEYCHAIN=1 ASC_KEY_ID="$ASC_KEY_ID" ASC_ISSUER_ID="$ASC_ISSUER_ID" ASC_PRIVATE_KEY_PATH="$ASC_KEY_FILE" asc "$@"
+}
+
 fetch_profile() {
   [ -n "$PROFILE" ] || return 0
   profile_installed && return 0
   command -v asc >/dev/null 2>&1 || return 0
   mkdir -p "$PROFILES_DIR"
-  ASC_BYPASS_KEYCHAIN=1 ASC_KEY_ID="$ASC_KEY_ID" ASC_ISSUER_ID="$ASC_ISSUER_ID" ASC_PRIVATE_KEY_PATH="$ASC_KEY_FILE" \
-    asc profiles download --all --name "$PROFILE" --output-dir "$PROFILES_DIR" --overwrite --skip-unavailable >/dev/null \
+  asc_api profiles download --all --name "$PROFILE" --output-dir "$PROFILES_DIR" --overwrite --skip-unavailable >/dev/null \
     || printf 'release-mac: asc could not download "%s"; xcodebuild will try with the API key\n' "$PROFILE"
 }
 
@@ -296,13 +308,200 @@ find_generate_appcast() {
   fi
 }
 
+say() { printf 'release-mac: %s\n' "$*"; }
+
+ci_login() {
+  if [ -z "${INFISICAL_TOKEN:-}" ]; then
+    [ -n "${INFISICAL_CLIENT_ID:-}" ] && [ -n "${INFISICAL_CLIENT_SECRET:-}" ] \
+      || die "no INFISICAL_TOKEN, and no INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET in the CI environment."
+    INFISICAL_TOKEN="$(infisical login --method=universal-auth --client-id="$INFISICAL_CLIENT_ID" \
+      --client-secret="$INFISICAL_CLIENT_SECRET" --domain="$INFISICAL_DOMAIN" --plain --silent)" \
+      || die "Infisical refused the universal-auth login."
+    export INFISICAL_TOKEN
+  fi
+  if [ -z "${GH_TOKEN:-}" ]; then
+    GH_TOKEN="$(admin_secret "$GITHUB_TOKEN_SECRET" | tr -d '[:space:]')"
+    [ -n "$GH_TOKEN" ] || die "no GH_TOKEN, and $GITHUB_TOKEN_SECRET is missing from Infisical $ADMIN_ENV $ADMIN_PATH."
+    export GH_TOKEN
+  fi
+}
+
+ci_keychain() {
+  [ -n "${CI:-}" ] || die "the throwaway keychain is for a CI Mac only (CI is unset); a user account signs from the build keychain."
+  local kc="$HOME/Library/Keychains/coduo-ci.keychain-db" pw keychain others=()
+  if [ ! -f "$kc" ]; then
+    pw="$(openssl rand -hex 24)"
+    security create-keychain -p "$pw" "$kc"
+    security set-keychain-settings -lut 7200 "$kc"
+    security unlock-keychain -p "$pw" "$kc"
+    while IFS= read -r keychain; do
+      keychain="$(sed -e 's/^ *"//' -e 's/"$//' <<<"$keychain")"
+      [ -z "$keychain" ] || others+=("$keychain")
+    done < <(security list-keychains -d user)
+    security list-keychains -d user -s "$kc" ${others[@]+"${others[@]}"}
+    (umask 077 && admin_secret "$P12_SECRET" | base64 -d >"$SECRETS/identity.p12")
+    [ -s "$SECRETS/identity.p12" ] || die "$P12_SECRET is missing from Infisical $ADMIN_ENV $ADMIN_PATH."
+    security import "$SECRETS/identity.p12" -k "$kc" -P "$(admin_secret "$P12_PASSWORD_SECRET" | tr -d '\n')" \
+      -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+    rm -f "$SECRETS/identity.p12"
+    security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
+  fi
+  grep -qiF " $SIGNING_SHA1 " <<<"$(security find-identity -v -p codesigning "$kc")" \
+    || die "$P12_SECRET in Infisical $ADMIN_ENV $ADMIN_PATH holds no identity with SHA-1 $SIGNING_SHA1."
+}
+
+xcode_cloud_minutes_this_month() {
+  local since product
+  since="$(date -u +%Y-%m-01T00:00:00Z)"
+  asc_api xcode-cloud products list --output json | jq -r '.data[].id' | while read -r product; do
+    asc_api xcode-cloud products build-runs --id "$product" --paginate --output json
+  done | jq -s --arg since "$since" '
+    def t: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+    [.[].data[].attributes | select(.startedDate != null and .startedDate >= $since)
+     | ((.finishedDate // (now | todate)) | t) - (.startedDate | t)] | add // 0 | . / 60 | ceil'
+}
+
+choose_path() {
+  case "$RUN_PATH" in
+    ci)
+      [ -n "${CI:-}" ] || die "--ci runs only on a CI Mac (CI is unset): it puts a throwaway keychain first in the search list."
+      return 0
+      ;;
+    local) return 0 ;;
+  esac
+  if [ -z "$CLOUD" ]; then
+    [ "$RUN_PATH" != depot ] || die "--depot needs a cloud section in release/mac.json (docs/config.md)."
+    RUN_PATH=local
+    return 0
+  fi
+  if [ "$RUN_PATH" = depot ]; then
+    say "Depot macOS runner, because --depot was given"
+    return 0
+  fi
+  RUN_PATH=depot
+  if [ -z "$ASC_APP_ID" ]; then
+    say "Depot macOS runner, because release/mac.json has no cloud.asc_app_id for Xcode Cloud"
+    return 0
+  fi
+  if [ -n "$EXTRA_SETTINGS" ]; then
+    say "Depot macOS runner, because Xcode Cloud's archive cannot take this app's build_settings or build_secrets"
+    return 0
+  fi
+  command -v asc >/dev/null 2>&1 || die "asc is not installed; Xcode Cloud needs it (brew install asc), or pass --depot."
+  load_api_key
+  local used
+  used="$(xcode_cloud_minutes_this_month)" || die "asc could not count this month's Xcode Cloud minutes."
+  [ "$used" -lt "$XCODE_CLOUD_BUDGET_MINUTES" ] || {
+    say "Depot macOS runner, because the team has used $used of its $XCODE_CLOUD_FREE_MINUTES free Xcode Cloud minutes this month"
+    return 0
+  }
+  RUN_PATH=xcode-cloud
+  say "Xcode Cloud, because the team has used $used of its $XCODE_CLOUD_FREE_MINUTES free minutes this month (Depot from $XCODE_CLOUD_BUDGET_MINUTES)"
+}
+
+xcode_cloud_workflow() {
+  local product workflows id
+  product="$(asc_api xcode-cloud products list --app "$ASC_APP_ID" --output json | jq -r '.data[0].id // empty')"
+  [ -n "$product" ] || die "app $ASC_APP_ID has no Xcode Cloud product, and the API cannot make one: open $SCHEME.xcodeproj in Xcode, choose Integrate > Create Workflow, then run this again (docs/porting.md, cloud setup)."
+  workflows="$(asc_api xcode-cloud products workflows --id "$product" --output json)"
+  id="$(jq -r --arg name "$XCODE_CLOUD_WORKFLOW" '[.data[] | select(.attributes.name == $name)][0].id // empty' <<<"$workflows")"
+  [ -z "$id" ] || {
+    printf '%s\n' "$id"
+    return 0
+  }
+  id="$(jq -r '.data[0].id // empty' <<<"$workflows")"
+  [ -n "$id" ] || die "the Xcode Cloud product for app $ASC_APP_ID has no workflow; make one in Xcode (Integrate > Create Workflow)."
+  jq -n --arg id "$id" --arg name "$XCODE_CLOUD_WORKFLOW" --arg container "$SCHEME.xcodeproj" --arg scheme "$SCHEME" \
+    '{data: {type: "ciWorkflows", id: $id, attributes: {
+    name: $name, isEnabled: true, description: "Started by scripts/release-mac.sh on a release-mac/xcode-cloud/<version> tag; ci_scripts/ci_post_xcodebuild.sh signs, notarizes and drafts.",
+    containerFilePath: $container, branchStartCondition: null, tagStartCondition: null, pullRequestStartCondition: null, scheduledStartCondition: null,
+    manualBranchStartCondition: {source: {isAllMatch: true}}, manualTagStartCondition: {source: {isAllMatch: true}},
+    actions: [{name: "Archive - macOS", actionType: "ARCHIVE", scheme: $scheme, platform: "MACOS", isRequiredToPass: true}]}}}' \
+    >"$SECRETS/workflow.json"
+  asc_api xcode-cloud workflows update --id "$id" --file "$SECRETS/workflow.json" --output json >/dev/null
+  say "made Xcode Cloud workflow $id the $XCODE_CLOUD_WORKFLOW workflow (archive only, started by hand)" >&2
+  printf '%s\n' "$id"
+}
+
+run_xcode_cloud() {
+  local tag="$1" sha="$2" workflow run="" result
+  workflow="$(xcode_cloud_workflow)"
+  git -C "$ROOT" push -qf origin "$sha:refs/tags/$tag"
+  for _ in $(seq 12); do
+    run="$(asc_api xcode-cloud run --workflow-id "$workflow" --branch "$tag" --output json 2>"$SECRETS/asc.err" \
+      | jq -r '.buildRunId // .data.id // empty')" && [ -n "$run" ] && break
+    sleep 10
+  done
+  [ -n "$run" ] || die "Xcode Cloud did not start the $XCODE_CLOUD_WORKFLOW workflow on $tag: $(tail -5 "$SECRETS/asc.err")"
+  say "Xcode Cloud run $run on $tag"
+  result="$(asc_api xcode-cloud status --run-id "$run" --wait --timeout 1h --output json)" || true
+  [ "$(jq -r '.completionStatus // .data.attributes.completionStatus // empty' <<<"$result")" = SUCCEEDED ] || {
+    asc_api xcode-cloud doctor --run-id "$run" --output table >&2 || true
+    die "Xcode Cloud run $run failed."
+  }
+}
+
+run_depot() {
+  local tag="$1" sha="$2" old id=""
+  ! git -C "$ROOT" ls-remote --exit-code origin "refs/tags/$tag" >/dev/null || git -C "$ROOT" push -q origin --delete "refs/tags/$tag"
+  old="$(gh run list --repo "$REPO" --branch "$tag" --event push --json databaseId --jq '[.[].databaseId]')"
+  git -C "$ROOT" push -q origin "$sha:refs/tags/$tag"
+  for _ in $(seq 30); do
+    id="$(gh run list --repo "$REPO" --branch "$tag" --event push --json databaseId,workflowName,headSha \
+      --jq "[.[] | select(.workflowName == \"$DEPOT_WORKFLOW\" and .headSha == \"$sha\" and (.databaseId | IN(${old}[]) | not))][0].databaseId // empty")"
+    [ -n "$id" ] && break
+    sleep 5
+  done
+  [ -n "$id" ] || die "GitHub started no $DEPOT_WORKFLOW.yml run for $tag; is .github/workflows/$DEPOT_WORKFLOW.yml on that commit?"
+  say "$(gh run view "$id" --repo "$REPO" --json url --jq .url)"
+  gh run watch "$id" --repo "$REPO" --exit-status --interval 30 >/dev/null || {
+    gh run view "$id" --repo "$REPO" --log-failed | tail -40 >&2
+    die "the Depot run failed."
+  }
+}
+
+release_in_cloud() {
+  local version="$1" sha tag
+  require_tag_at_head "v$version"
+  draft_exists "v$version" || true
+  sha="$(git -C "$ROOT" rev-parse HEAD)"
+  tag="release-mac/$RUN_PATH/v$version"
+  [ "$DRY_RUN" -eq 0 ] || tag="$tag-dry-run"
+  step "2. Build, sign, notarize and draft in the cloud ($RUN_PATH, $tag)"
+  if [ "$RUN_PATH" = xcode-cloud ]; then run_xcode_cloud "$tag" "$sha"; else run_depot "$tag" "$sha"; fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '\n--dry-run: nothing published. The %s run built, notarized and signed the feed for v%s.\n' "$RUN_PATH" "$version"
+    return 0
+  fi
+  draft_exists "v$version" || die "the $RUN_PATH run finished, but $REPO has no draft v$version."
+  printf '\nDrafted v%s on %s from the %s run.\n' "$version" "$REPO" "$RUN_PATH"
+}
+
+usage() { die "usage: scripts/release-mac.sh [--local | --depot] [--dry-run]"; }
+
 main() {
   DRY_RUN=0
-  case "${1:-}" in
-    "") ;;
-    --dry-run) DRY_RUN=1 ;;
-    *) die "usage: scripts/release-mac.sh [--dry-run]" ;;
-  esac
+  RUN_PATH=""
+  ARCHIVE=""
+  PREPARE=0
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dry-run) DRY_RUN=1 ;;
+      --local | --depot | --ci)
+        [ -z "$RUN_PATH" ] || usage
+        RUN_PATH="${1#--}"
+        ;;
+      --prepare) PREPARE=1 ;;
+      --archive)
+        [ -n "${2:-}" ] || usage
+        ARCHIVE="$2"
+        shift
+        ;;
+      *) usage ;;
+    esac
+    shift
+  done
+  [ "$RUN_PATH" = ci ] || { [ "$PREPARE" -eq 0 ] && [ -z "$ARCHIVE" ]; } || die "--prepare and --archive run only with --ci."
   [ "$(uname -s)" = "Darwin" ] || die "macOS only."
   ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run from inside the app's git checkout."
   command -v jq >/dev/null 2>&1 || die "jq is not installed."
@@ -322,8 +521,14 @@ main() {
   trap 'release_xcode_accounts; rm -rf "$SECRETS"' EXIT
   trap 'exit 130' INT TERM HUP
 
-  step "0. Clean, pushed tree"
-  require_clean_pushed_tree
+  if [ "$RUN_PATH" = ci ]; then
+    choose_path
+    ci_login
+  else
+    step "0. Clean, pushed tree"
+    require_clean_pushed_tree
+    choose_path
+  fi
 
   rm -rf "$WORK"
   mkdir -p "$WORK"
@@ -343,6 +548,13 @@ main() {
     [ -f "$notes" ] || die "write the user-facing notes first: ${notes#"$ROOT"/} (## New / ## Improved / ## Fixed, nothing internal)."
   fi
 
+  case "$RUN_PATH" in
+    xcode-cloud | depot)
+      release_in_cloud "$(plist_value "$info_plist" CFBundleShortVersionString)"
+      exit 0
+      ;;
+  esac
+
   step "2. Archive and export, signed by the pinned identity only"
   SIGNING_SHA1="$(product_secret "$PRODUCT_PATH" DEVELOPER_ID_G2_SHA1 | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
   [ -n "$SIGNING_SHA1" ] || die "DEVELOPER_ID_G2_SHA1 is missing from Infisical prod $PRODUCT_PATH."
@@ -350,21 +562,36 @@ main() {
     "$SHA1_PREFIX"*) ;;
     *) die "Infisical's DEVELOPER_ID_G2_SHA1 does not start with $SHA1_PREFIX: not the pinned identity." ;;
   esac
-  "$SKILL_SCRIPTS/build-keychain" "$SIGNING_SHA1" "$P12_SECRET" "$P12_PASSWORD_SECRET" \
-    "${INFISICAL[@]}" --env="$ADMIN_ENV" --path="$ADMIN_PATH" || exit 1
+  if [ "$RUN_PATH" = ci ]; then
+    ci_keychain
+  else
+    "$SKILL_SCRIPTS/build-keychain" "$SIGNING_SHA1" "$P12_SECRET" "$P12_PASSWORD_SECRET" \
+      "${INFISICAL[@]}" --env="$ADMIN_ENV" --path="$ADMIN_PATH" || exit 1
+  fi
   load_api_key
   local identities
   identities="$(security find-identity -v -p codesigning)"
   grep -qiF " $SIGNING_SHA1 " <<<"$identities" \
     || die "the keychain search list has no codesigning identity with SHA-1 $SIGNING_SHA1."
   fetch_profile
+  if [ "$PREPARE" -eq 1 ]; then
+    printf '\n--prepare: the CI keychain holds %s and %s is generated; Xcode Cloud archives next.\n' "$SIGNING_SHA1" "$SCHEME.xcodeproj"
+    exit 0
+  fi
   build_settings
 
-  local archive="$WORK/$SCHEME.xcarchive" export_dir="$WORK/export"
+  local archive="${ARCHIVE:-$WORK/$SCHEME.xcarchive}" export_dir="$WORK/export"
   hide_xcode_accounts
-  xcodebuild archive "${API_KEY[@]}" -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
-    -destination 'generic/platform=macOS' -archivePath "$archive" -clonedSourcePackagesDirPath "$ROOT/build/spm" \
-    CODE_SIGN_IDENTITY="$SIGNING_SHA1" CODE_SIGN_STYLE=Manual ${BUILD_SETTINGS[@]+"${BUILD_SETTINGS[@]}"}
+  if [ -z "$ARCHIVE" ]; then
+    xcodebuild archive "${API_KEY[@]}" -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+      -destination 'generic/platform=macOS' -archivePath "$archive" -clonedSourcePackagesDirPath "$ROOT/build/spm" \
+      CODE_SIGN_IDENTITY="$SIGNING_SHA1" CODE_SIGN_STYLE=Manual ${BUILD_SETTINGS[@]+"${BUILD_SETTINGS[@]}"}
+  else
+    [ -d "$archive" ] || die "no archive at $archive."
+    [ -z "$EXTRA_SETTINGS" ] || die "an archive built elsewhere lacks this app's build_settings and build_secrets; release on Depot or --local."
+    xcodebuild -resolvePackageDependencies -project "$PROJECT" -scheme "$SCHEME" \
+      -clonedSourcePackagesDirPath "$ROOT/build/spm" >/dev/null
+  fi
   export_options >"$WORK/ExportOptions.plist"
   xcodebuild -exportArchive "${API_KEY[@]}" -archivePath "$archive" -exportPath "$export_dir" \
     -exportOptionsPlist "$WORK/ExportOptions.plist"

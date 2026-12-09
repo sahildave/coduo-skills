@@ -6,14 +6,24 @@ disable-model-invocation: false
 
 # Release a Mac app, fast and repeatable
 
-A release is cut **locally**, by one script, from a pushed commit. A private GitHub Release is the artifact store; the product's site serves the download and the update feed from it with a read-only token. No CI release workflow: a macOS runner costs more than the Mac in front of you, and the signing identity already lives in its keychain.
+A release is cut by one script, from a pushed commit. A private GitHub Release is the artifact store; the product's site serves the download and the update feed from it with a read-only token. An app with a `cloud` section in its config builds off the owner's Mac: Xcode Cloud while the team has used under 1380 of its 1500 free minutes this month (the count is shared with every app on the team), Depot's `depot-macos-26` runner after that. Without one, or with `--local`, it builds on the Mac it runs on. Every path ends the same way: DMG signed with G2 and notarized with the API key, appcast signed, GitHub Release drafted.
 
 One script does steps 1 to 8 for every Coduo Mac app: `scripts/release-mac` in this skill. The app repo holds only `release/mac.json` ([docs/config.md](docs/config.md)) and a shim at `scripts/release-mac.sh` ([templates/release-mac.sh](templates/release-mac.sh)) that runs the skill's script at the commit pinned in the config. Read the app's `release/mac.json` and `AGENTS.md` first; they bind every `<name>` below. Never hard-code a team id, token or path into this skill's output.
 
 ```bash
 scripts/release-mac.sh --dry-run   # build, sign, notarize, sign the feed; publish nothing
 scripts/release-mac.sh             # the same, then draft the GitHub Release
+scripts/release-mac.sh --local     # build on this Mac even when the app has a cloud section
+scripts/release-mac.sh --depot     # skip Xcode Cloud this time
 ```
+
+## The cloud paths
+
+The script checks the tree, the Info.plist, the tag and any draft on the owner's Mac first, then pushes a tag at HEAD so the cloud builds that exact commit, and waits for the run.
+
+- **Xcode Cloud** (`release-mac/xcode-cloud/v<version>`) starts the app's workflow `Release`, which only archives. `ci_scripts/ci_post_clone.sh` runs `--ci --prepare`: it generates the project, imports G2 into a throwaway keychain and fetches the profile, so the Release config's manual signing has what it needs. `ci_scripts/ci_post_xcodebuild.sh` runs `--ci --archive "$CI_ARCHIVE_PATH"`: it exports that archive with G2 itself, so the app is G2-signed whatever Xcode Cloud signed the archive with. Xcode Cloud has no OIDC; the workflow's environment holds an Infisical universal-auth client, and the GitHub token for the draft comes from Infisical (`MAC_RELEASE_GITHUB_TOKEN` at the admin path). An app with `build_settings` or `build_secrets` never goes to Xcode Cloud, because its archive cannot take them.
+- **Depot** (`release-mac/depot/v<version>`) starts `.github/workflows/release-mac.yml`, which logs in to Infisical with GitHub's OIDC token and runs `--ci`: the whole local build, from a throwaway keychain, with the job's own GitHub token. The image has Xcode 26.6 only.
+- **`--ci`** refuses to run unless `CI` is set, since it puts its own keychain first in the search list. A dry run tags `…-dry-run`, and the cloud build stops before the draft.
 
 An app still on its own copy of the script is ported with [docs/porting.md](docs/porting.md).
 
@@ -40,7 +50,7 @@ An app still on its own copy of the script is ported with [docs/porting.md](docs
 
 ## Signing on any account
 
-Any macOS account releases after `infisical login`, `gh auth login` and `brew install create-dmg xcodegen gh infisical`. Nothing else is set up by hand.
+Any macOS account releases after `infisical login`, `gh auth login` and `brew install create-dmg xcodegen gh infisical` (plus `asc` for Xcode Cloud). Nothing else is set up by hand.
 
 - **Build keychain.** `scripts/build-keychain <SHA-1> <p12 secret> <password secret> <infisical flags>` creates `~/Library/Keychains/coduo-build.keychain-db` and its pass file (mode 600) on first run, unlocks it, puts it first in the user search list with login and the others kept, and imports the identity from Infisical when the keychain lacks that SHA-1. It matches by SHA-1 only: an older Developer ID certificate carries the same name. It refuses a build keychain that exists without its pass file, since another project's certificates live there. `release-mac` calls it with the Developer ID pin; an iOS script can call it with an Apple Distribution identity.
 - **App Store Connect API key, no Apple ID.** `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` from the admin path sign xcodebuild's provisioning calls and `notarytool --key/--key-id/--issuer`. The `.p8` lives in a private temp folder for the run only.
@@ -67,6 +77,9 @@ A token cannot be minted by an agent. The owner creates it once and pipes it int
 | 8 | release already published | cut a new version instead |
 | 10 | 503 from the route | the read token or repo is missing in that environment (above) |
 | 10 | 204 or no update | asset name lacks the version/arch token the feed matches |
+| cloud | no Xcode Cloud product | the one-time Xcode setup in [docs/porting.md](docs/porting.md) step 8 is not done |
+| cloud | Depot run never starts | the Depot GitHub app is not on the repo, or the workflow is not on the tagged commit |
+| cloud | Infisical refused the OIDC login | the identity in `INFISICAL_IDENTITY_ID` does not trust this repo |
 
 Every failure ends in a lesson: add the check to the script so the next release stops there, not after notarizing.
 

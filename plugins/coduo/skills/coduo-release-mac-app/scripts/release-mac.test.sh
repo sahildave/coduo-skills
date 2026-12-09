@@ -102,7 +102,17 @@ grep -q 'release upload\|release create' "$GH_LOG" && fail "gh failure went on t
 
 export TOOL_LOG="$TMP/tools.log"
 printf '#!/usr/bin/env bash\n' >"$TMP/bin/xcodegen"
-printf '#!/usr/bin/env bash\necho "asc $*" >>"$TOOL_LOG"\n' >"$TMP/bin/asc"
+cat >"$TMP/bin/asc" <<'STUB'
+#!/usr/bin/env bash
+echo "asc $*" >>"$TOOL_LOG"
+case "$1 $2 $3" in
+  "xcode-cloud products list") echo '{"data":[{"id":"p1"},{"id":"p2"}]}' ;;
+  "xcode-cloud products build-runs")
+    start="$(date -u +%Y-%m-01T01:00:00Z)"
+    end="$(date -u -j -v+"${ASC_MINUTES:-0}"M -f %Y-%m-%dT%H:%M:%SZ "$start" +%Y-%m-%dT%H:%M:%S.000Z)"
+    printf '{"data":[{"attributes":{"startedDate":"%s","finishedDate":"%s"}},{"attributes":{"startedDate":"2000-01-01T00:00:00Z","finishedDate":"2000-01-09T00:00:00Z"}}]}\n' "$start" "$end" ;;
+esac
+STUB
 printf '#!/usr/bin/env bash\ntouch "${@: -2:1}"\n' >"$TMP/bin/create-dmg"
 printf '#!/usr/bin/env bash\nyes "0000 T _other_symbol" | head -n 100000\necho "${NM_SYMBOLS:-}"\n' >"$TMP/bin/nm"
 cat >"$TMP/bin/xcrun" <<'STUB'
@@ -122,6 +132,7 @@ STUB
 cat >"$TMP/bin/infisical" <<'STUB'
 #!/usr/bin/env bash
 echo "infisical $*" >>"$TOOL_LOG"
+[ "$1" = login ] && { echo stub-machine-token; exit 0; }
 if [ "$1" = run ]; then name="${*: -1}"; else name="$3"; fi
 case " ${STUB_MISSING:-} " in *" $name "*) exit 1 ;; esac
 case "$name" in
@@ -133,6 +144,7 @@ case "$name" in
   ASC_ISSUER_ID) echo stub-issuer ;;
   DEVELOPER_ID_G2_P12_B64) echo cDEy ;;
   DEVELOPER_ID_G2_P12_PASSWORD) echo stub-pw ;;
+  MAC_RELEASE_GITHUB_TOKEN) echo stub-gh-token ;;
   *) exit 1 ;;
 esac
 STUB
@@ -251,7 +263,7 @@ dry_run() {
   : >"$GH_LOG"
   : >"$TOOL_LOG"
   printf '%s' "$XCODE_ACCOUNTS" >"$DEFAULTS_STORE"
-  out="$(cd "$TMP/rel" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" --dry-run 2>&1)"
+  out="$(cd "$TMP/rel" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} --dry-run 2>&1)"
   code=$?
   if [ "$code" = "$2" ] && grep -qF -- "$3" <<<"$out"; then
     echo "ok   $1 (exit $code)"
@@ -307,6 +319,56 @@ GH_DRAFT=missing ASSETS="Name: DemoPreview" dry_run "a DemoPreview asset stops t
 GH_DRAFT=missing NOTARY_STATUS=Invalid dry_run "a notary verdict other than Accepted stops" 1 "notarytool answered 'Invalid'"
 GH_DRAFT=missing SPCTL=sigpipe dry_run "spctl hitting a closed pipe is no false stop" 0 "nothing published"
 GH_DRAFT=missing SPCTL=rejected dry_run "Gatekeeper rejection still stops" 1 "Gatekeeper"
+
+for cfg in nocloud xcode depotonly settings; do mkdir -p "$TMP/cfg/$cfg/release"; done
+jq 'del(.build_settings, .build_secrets)' "$TMP/rel/release/mac.json" >"$TMP/cfg/nocloud/release/mac.json"
+jq '.cloud = {asc_app_id: "123"}' "$TMP/cfg/nocloud/release/mac.json" >"$TMP/cfg/xcode/release/mac.json"
+jq '.cloud = {}' "$TMP/cfg/nocloud/release/mac.json" >"$TMP/cfg/depotonly/release/mac.json"
+jq '.cloud = {asc_app_id: "123"}' "$TMP/rel/release/mac.json" >"$TMP/cfg/settings/release/mac.json"
+pick() {
+  ROOT="$TMP/cfg/$1"
+  load_config
+  SECRETS="$TMP/pick-secrets"
+  mkdir -p "$SECRETS"
+  RUN_PATH="$2"
+  choose_path
+  [ "$RUN_PATH" = "$3" ] || die "chose ${RUN_PATH:-nothing}, not $3"
+}
+CI='' check "no cloud section builds here" pass pick nocloud "" local
+CI='' check "no cloud section refuses --depot" die pick nocloud depot depot
+CI='' ASC_MINUTES=600 check "under the budget goes to Xcode Cloud" pass pick xcode "" xcode-cloud
+CI='' ASC_MINUTES=700 check "over the budget goes to Depot" pass pick xcode "" depot
+CI='' ASC_MINUTES=0 check "--local builds here under the budget" pass pick xcode local local
+CI='' ASC_MINUTES=0 check "--depot goes to Depot under the budget" pass pick xcode depot depot
+CI='' check "no asc_app_id goes to Depot" pass pick depotonly "" depot
+CI='' ASC_MINUTES=0 check "build settings keep Xcode Cloud out" pass pick settings "" depot
+CI='' check "--ci on a user account is refused" die pick xcode ci ci
+CI=true check "--ci on a CI Mac builds there" pass pick xcode ci ci
+: >"$TOOL_LOG"
+CI='' check "the throwaway keychain refuses a user account" die ci_keychain
+grep -q 'security create-keychain' "$TOOL_LOG" && fail "a user account got a throwaway keychain"
+
+CI=true DRY_ARGS=--ci INFISICAL_CLIENT_ID=id INFISICAL_CLIENT_SECRET=secret GH_DRAFT=missing \
+  dry_run "a CI dry run builds from the throwaway keychain" 0 "nothing published"
+logged "CI signs in with universal auth" 'infisical login --method=universal-auth --client-id=id'
+logged "CI makes a throwaway keychain" 'security create-keychain -p [^ ]+ .*/coduo-ci\.keychain-db'
+logged "CI puts it first" 'security list-keychains -d user -s .*/coduo-ci\.keychain-db /Library/Keychains/Other\.keychain-db$'
+grep -q 'coduo-build' "$TOOL_LOG" && fail "CI touched the build keychain"
+no_secrets_left
+CI=true DRY_ARGS="--ci --archive $TMP/rel" INFISICAL_TOKEN=t GH_DRAFT=missing \
+  dry_run "an outside archive with build settings is refused" 1 "lacks this app's build_settings"
+cp "$TMP/cfg/xcode/release/mac.json" "$TMP/rel/release/mac.json"
+mkdir -p "$TMP/cloud.xcarchive"
+CI=true DRY_ARGS="--ci --prepare" INFISICAL_TOKEN=t GH_DRAFT=missing \
+  dry_run "Xcode Cloud's post-clone readies the keychain and stops" 0 "--prepare: the CI keychain holds"
+grep -q 'xcodebuild archive\|notarytool' "$TOOL_LOG" && fail "--prepare built or notarized"
+CI=true DRY_ARGS="--ci --archive $TMP/cloud.xcarchive" INFISICAL_TOKEN=t GH_DRAFT=missing \
+  dry_run "Xcode Cloud's archive is exported, notarized and signed" 0 "nothing published"
+grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "an outside archive was rebuilt"
+logged "the outside archive is exported" "xcodebuild -exportArchive .*-archivePath $TMP/cloud\.xcarchive"
+git -C "$TMP/rel" checkout -q release/mac.json
+DRY_ARGS="--local --ci" dry_run "two paths at once are refused" 1 "usage"
+DRY_ARGS="--prepare" dry_run "--prepare off CI is refused" 1 "run only with --ci"
 
 shim_run() {
   local out
