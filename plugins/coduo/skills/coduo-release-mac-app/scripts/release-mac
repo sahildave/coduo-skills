@@ -1,0 +1,419 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SKILL_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+XCODE_DOMAIN=com.apple.dt.Xcode
+XCODE_ACCOUNTS_KEY=DVTDeveloperAccountManagerAppleIDLists
+HOLDS_ACCOUNTS_LOCK=0
+
+die() {
+  printf 'release-mac: %s\n' "$*" >&2
+  exit 1
+}
+step() { printf '\n==> %s\n' "$*"; }
+
+config() { jq -r "$1 // empty" "$CONFIG"; }
+
+load_config() {
+  CONFIG="$ROOT/release/mac.json"
+  [ -f "$CONFIG" ] || die "no release/mac.json in $ROOT; the schema is in the coduo-release-mac-app skill, docs/config.md."
+  jq -e . "$CONFIG" >/dev/null || die "release/mac.json is not valid JSON."
+  local field
+  for field in .name .scheme .repo .bundle_id .infisical.domain .infisical.project_id .infisical.product_path \
+    .signing.team_id .signing.sha1_prefix; do
+    [ -n "$(config "$field")" ] || die "release/mac.json has no $field."
+  done
+  NAME="$(config .name)"
+  SCHEME="$(config .scheme)"
+  REPO="$(config .repo)"
+  BUNDLE_ID="$(config .bundle_id)"
+  PROFILE="$(config .profile)"
+  NOTES_MODE="$(config .notes)"
+  NOTES_MODE="${NOTES_MODE:-generated}"
+  case "$NOTES_MODE" in generated | bullets | file) ;; *) die "release/mac.json .notes must be generated, bullets or file." ;; esac
+  PRODUCT_PATH="$(config .infisical.product_path)"
+  ADMIN_ENV="$(config .infisical.admin_env)"
+  ADMIN_ENV="${ADMIN_ENV:-dev}"
+  ADMIN_PATH="$(config .infisical.admin_path)"
+  ADMIN_PATH="${ADMIN_PATH:-/admin}"
+  INFISICAL=(--domain "$(config .infisical.domain)" --projectId "$(config .infisical.project_id)")
+  TEAM_ID="$(config .signing.team_id)"
+  SHA1_PREFIX="$(config .signing.sha1_prefix | tr '[:lower:]' '[:upper:]')"
+  P12_SECRET="$(config .signing.p12_secret)"
+  P12_SECRET="${P12_SECRET:-DEVELOPER_ID_G2_P12_B64}"
+  P12_PASSWORD_SECRET="$(config .signing.p12_password_secret)"
+  P12_PASSWORD_SECRET="${P12_PASSWORD_SECRET:-DEVELOPER_ID_G2_P12_PASSWORD}"
+  FORBIDDEN_SYMBOLS="$(jq -r '.forbidden_symbols // [] | .[]' "$CONFIG")"
+  FORBIDDEN_ASSETS="$(jq -r '.forbidden_assets // [] | .[]' "$CONFIG")"
+  DMG_BASE="${NAME// /}"
+  PROJECT="$ROOT/$SCHEME.xcodeproj"
+  WORK="$ROOT/build/release"
+}
+
+product_secret() {
+  infisical secrets get "$2" "${INFISICAL[@]}" --env=prod --path="$1" --plain --silent 2>/dev/null || true
+}
+
+admin_secret() { infisical run "${INFISICAL[@]}" --env="$ADMIN_ENV" --path="$ADMIN_PATH" --silent -- printenv "$1" || true; }
+
+put_back_xcode_accounts() {
+  [ -f "$ACCOUNTS_STASH" ] || return 0
+  defaults write "$XCODE_DOMAIN" "$XCODE_ACCOUNTS_KEY" "$(cat "$ACCOUNTS_STASH")" && rm -f "$ACCOUNTS_STASH"
+}
+
+hide_xcode_accounts() {
+  mkdir -p "$BUILD_STATE"
+  local pid said=""
+  until mkdir "$ACCOUNTS_LOCK" 2>/dev/null; do
+    pid="$(cat "$ACCOUNTS_LOCK/pid" 2>/dev/null || true)"
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+      rm -rf "$ACCOUNTS_LOCK"
+      continue
+    fi
+    [ -n "$said" ] || {
+      printf 'release-mac: waiting for the signed build in pid %s to finish\n' "${pid:-?}"
+      said=1
+    }
+    sleep 2
+  done
+  echo $$ >"$ACCOUNTS_LOCK/pid"
+  HOLDS_ACCOUNTS_LOCK=1
+  [ ! -f "$ACCOUNTS_STASH" ] || printf 'release-mac: putting back the Xcode Apple ID list a killed build left hidden\n'
+  put_back_xcode_accounts
+  if defaults read "$XCODE_DOMAIN" "$XCODE_ACCOUNTS_KEY" 2>/dev/null | grep -q identifier; then
+    defaults export "$XCODE_DOMAIN" "$SECRETS/xcode-prefs.plist"
+    (umask 077 && plutil -extract "$XCODE_ACCOUNTS_KEY" xml1 -o "$ACCOUNTS_STASH" "$SECRETS/xcode-prefs.plist")
+    rm -f "$SECRETS/xcode-prefs.plist"
+    defaults delete "$XCODE_DOMAIN" "$XCODE_ACCOUNTS_KEY"
+  fi
+}
+
+release_xcode_accounts() {
+  [ "$HOLDS_ACCOUNTS_LOCK" = 1 ] || return 0
+  put_back_xcode_accounts
+  [ "$(cat "$ACCOUNTS_LOCK/pid" 2>/dev/null)" != "$$" ] || rm -rf "$ACCOUNTS_LOCK"
+  HOLDS_ACCOUNTS_LOCK=0
+}
+
+load_api_key() {
+  (umask 077 && admin_secret ASC_KEY_P8 >"$SECRETS/asc.p8")
+  ASC_KEY_ID="$(admin_secret ASC_KEY_ID)"
+  ASC_ISSUER_ID="$(admin_secret ASC_ISSUER_ID)"
+  if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || ! grep -q "PRIVATE KEY" "$SECRETS/asc.p8"; then
+    die "ASC_KEY_ID, ASC_ISSUER_ID or ASC_KEY_P8 is missing from Infisical $ADMIN_ENV $ADMIN_PATH."
+  fi
+  ASC_KEY_FILE="$SECRETS/asc.p8"
+  API_KEY=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_FILE"
+    -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+}
+
+profile_installed() {
+  local f
+  for f in "$PROFILES_DIR"/*.provisionprofile "$PROFILES_DIR"/*.mobileprovision; do
+    [ -f "$f" ] || continue
+    [ "$(security cms -D -i "$f" 2>/dev/null | plutil -extract Name raw -o - - 2>/dev/null)" != "$PROFILE" ] || return 0
+  done
+  return 1
+}
+
+fetch_profile() {
+  [ -n "$PROFILE" ] || return 0
+  profile_installed && return 0
+  command -v asc >/dev/null 2>&1 || return 0
+  mkdir -p "$PROFILES_DIR"
+  ASC_BYPASS_KEYCHAIN=1 ASC_KEY_ID="$ASC_KEY_ID" ASC_ISSUER_ID="$ASC_ISSUER_ID" ASC_PRIVATE_KEY_PATH="$ASC_KEY_FILE" \
+    asc profiles download --all --name "$PROFILE" --output-dir "$PROFILES_DIR" --overwrite --skip-unavailable >/dev/null \
+    || printf 'release-mac: asc could not download "%s"; xcodebuild will try with the API key\n' "$PROFILE"
+}
+
+plist_value() { /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null || true; }
+
+require_ed_key() {
+  local key
+  key="$(plist_value "$1" SUPublicEDKey)"
+  [ -n "$key" ] || die "SUPublicEDKey is empty in $1."
+  case "$key" in REPLACE_WITH*) die "SUPublicEDKey in $1 is still the setup's placeholder." ;; esac
+}
+
+require_clean_pushed_tree() {
+  [ -z "$(git -C "$ROOT" status --porcelain)" ] \
+    || die "the working tree is dirty; a release must come from a commit.
+$(git -C "$ROOT" status --short)"
+  local branch
+  branch="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)"
+  git -C "$ROOT" fetch origin --quiet || die "git fetch origin failed."
+  git -C "$ROOT" merge-base --is-ancestor HEAD "origin/$branch" 2>/dev/null \
+    || die "HEAD is not on origin/$branch; push first."
+}
+
+require_tag_at_head() {
+  local refs
+  refs="$(git -C "$ROOT" ls-remote --tags origin "refs/tags/$1" "refs/tags/$1^{}")" \
+    || die "git ls-remote origin failed."
+  [ -n "$refs" ] || return 0
+  [ "$(tail -1 <<<"$refs" | cut -f1)" = "$(git -C "$ROOT" rev-parse HEAD)" ] \
+    || die "tag $1 exists on another commit; bump the version instead of moving the tag."
+}
+
+draft_exists() {
+  local tag="$1" out draft target
+  if ! out="$(gh release view "$tag" --repo "$REPO" --json isDraft,targetCommitish \
+    --jq '"\(.isDraft) \(.targetCommitish)"' 2>&1)"; then
+    [ "$out" = "release not found" ] || die "gh could not read release $tag: $out"
+    return 1
+  fi
+  read -r draft target <<<"$out"
+  [ "$draft" = "true" ] || die "release $tag is already published; cut a new version."
+  [ "$target" = "$(git -C "$ROOT" rev-parse HEAD)" ] \
+    || die "draft $tag targets $target, not HEAD; retry from that commit or delete the draft."
+}
+
+previous_release_tag() {
+  local tags
+  tags="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 20 \
+    --json tagName --jq '.[].tagName')" || return 1
+  grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" | grep -vxF "$1" | head -1 || true
+}
+
+clean_notes() {
+  local bullets
+  bullets="$(sed -nE 's/^\* (.*) by @[^ ]+ in https?:\/\/[^ ]+$/- \1/p')"
+  [ -z "$bullets" ] || printf '## Improved\n%s\n' "$bullets"
+}
+
+notes_file() { printf '%s/release-notes/%s.md' "$ROOT" "$1"; }
+
+notes_args() {
+  local tag="$1" previous body=""
+  if [ "$NOTES_MODE" = file ]; then
+    NOTES=(--notes-file "$(notes_file "${tag#v}")")
+    return 0
+  fi
+  NOTES=(--notes "$NAME ${tag#v} for Mac.")
+  previous="$(previous_release_tag "$tag")" || die "gh could not list releases."
+  [ -n "$previous" ] || return 0
+  if [ "$NOTES_MODE" = generated ]; then
+    NOTES=(--generate-notes --notes-start-tag "$previous")
+    return 0
+  fi
+  body="$(gh api "repos/$REPO/releases/generate-notes" -f tag_name="$tag" -f previous_tag_name="$previous" \
+    --jq .body 2>/dev/null | clean_notes)" || body=""
+  [ -z "$body" ] || NOTES=(--notes "$body")
+}
+
+publish_draft() {
+  local tag="$1" dmg="$2" sig="$3"
+  if draft_exists "$tag"; then
+    gh release upload "$tag" "$dmg" "$sig" --repo "$REPO" --clobber
+    [ "$NOTES_MODE" != file ] || gh release edit "$tag" --repo "$REPO" --notes-file "$(notes_file "${tag#v}")"
+  else
+    notes_args "$tag"
+    gh release create "$tag" "$dmg" "$sig" --repo "$REPO" --draft --target "$(git -C "$ROOT" rev-parse HEAD)" \
+      --title "$NAME ${tag#v}" "${NOTES[@]}"
+  fi
+}
+
+refuse_debug_packages() {
+  local app="$1" symbols assets pattern name
+  if [ -n "$FORBIDDEN_SYMBOLS" ]; then
+    symbols="$(nm "$app/Contents/MacOS/$(plist_value "$app/Contents/Info.plist" CFBundleExecutable)")" \
+      || die "nm could not read the Release executable."
+    while IFS= read -r pattern; do
+      if grep -qiF -- "$pattern" <<<"$symbols"; then die "the Release executable carries $pattern symbols."; fi
+    done <<<"$FORBIDDEN_SYMBOLS"
+  fi
+  if [ -n "$FORBIDDEN_ASSETS" ]; then
+    assets="$(xcrun assetutil --info "$app/Contents/Resources/Assets.car")" || die "assetutil could not read Assets.car."
+    while IFS= read -r name; do
+      if grep -qF -- "$name" <<<"$assets"; then die "the Release Assets.car carries a $name asset."; fi
+    done <<<"$FORBIDDEN_ASSETS"
+  fi
+}
+
+build_settings() {
+  BUILD_SETTINGS=()
+  local key value ref
+  while IFS='=' read -r key value; do
+    [ -z "$key" ] || BUILD_SETTINGS+=("$key=$value")
+  done < <(jq -r '.build_settings // {} | to_entries[] | "\(.key)=\(.value)"' "$CONFIG")
+  while IFS='=' read -r key ref; do
+    [ -n "$key" ] || continue
+    value="$(product_secret "${ref%/*}" "${ref##*/}" | tr -d '[:space:]')"
+    [ -n "$value" ] || die "${ref##*/} is missing from Infisical prod ${ref%/*}."
+    BUILD_SETTINGS+=("$key=$value")
+  done < <(jq -r '.build_secrets // {} | to_entries[] | "\(.key)=\(.value)"' "$CONFIG")
+}
+
+export_options() {
+  local profiles=""
+  [ -z "$PROFILE" ] || profiles="  <key>provisioningProfiles</key>
+  <dict>
+    <key>$BUNDLE_ID</key>
+    <string>$PROFILE</string>
+  </dict>"
+  cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key>
+  <string>developer-id</string>
+  <key>signingStyle</key>
+  <string>manual</string>
+  <key>signingCertificate</key>
+  <string>$SIGNING_SHA1</string>
+  <key>teamID</key>
+  <string>$TEAM_ID</string>
+$profiles
+</dict>
+</plist>
+PLIST
+}
+
+signer_sha1() {
+  rm -f "$WORK/signer"*
+  codesign -d --extract-certificates="$WORK/signer" "$1" 2>/dev/null || die "codesign could not read the signature of $1."
+  openssl x509 -inform DER -in "$WORK/signer0" -noout -fingerprint -sha1 | sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]'
+}
+
+notarize() {
+  local result status
+  result="$(xcrun notarytool submit "$1" --key "$ASC_KEY_FILE" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" \
+    --wait --output-format json)" || die "notarytool could not submit $1."
+  status="$(jq -r '.status // empty' <<<"$result")"
+  [ "$status" = Accepted ] \
+    || die "notarytool answered '${status:-nothing}' for $1; read why with: xcrun notarytool log $(jq -r '.id // empty' <<<"$result") --key … --key-id … --issuer …"
+}
+
+find_generate_appcast() {
+  local spm="$ROOT/build/spm/artifacts/sparkle/Sparkle/bin/generate_appcast"
+  if command -v "${SPARKLE_BIN:+$SPARKLE_BIN/}generate_appcast" >/dev/null 2>&1; then
+    command -v "${SPARKLE_BIN:+$SPARKLE_BIN/}generate_appcast"
+  elif [ -x "$spm" ]; then
+    printf '%s\n' "$spm"
+  else
+    die "no generate_appcast: not on PATH, not in SPARKLE_BIN, and not in $ROOT/build/spm (the archive's Sparkle package)."
+  fi
+}
+
+main() {
+  DRY_RUN=0
+  case "${1:-}" in
+    "") ;;
+    --dry-run) DRY_RUN=1 ;;
+    *) die "usage: scripts/release-mac.sh [--dry-run]" ;;
+  esac
+  [ "$(uname -s)" = "Darwin" ] || die "macOS only."
+  ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run from inside the app's git checkout."
+  command -v jq >/dev/null 2>&1 || die "jq is not installed."
+  load_config
+
+  local tool
+  for tool in xcodegen xcodebuild xcrun create-dmg gh infisical security openssl codesign /usr/libexec/PlistBuddy; do
+    command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed."
+  done
+  [ -z "$FORBIDDEN_SYMBOLS" ] || command -v nm >/dev/null 2>&1 || die "nm is not installed."
+
+  SECRETS="$(mktemp -d)"
+  BUILD_STATE="$HOME/.cache/coduo-build"
+  ACCOUNTS_LOCK="$BUILD_STATE/xcode-accounts.lock"
+  ACCOUNTS_STASH="$BUILD_STATE/xcode-accounts.plist"
+  PROFILES_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+  trap 'release_xcode_accounts; rm -rf "$SECRETS"' EXIT
+  trap 'exit 130' INT TERM HUP
+
+  step "0. Clean, pushed tree"
+  require_clean_pushed_tree
+
+  rm -rf "$WORK"
+  mkdir -p "$WORK"
+  xcodegen generate --spec "$ROOT/project.yml" --project "$ROOT" >/dev/null
+
+  step "1. Info.plist"
+  local info_plist
+  info_plist="$ROOT/$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -showBuildSettings 2>/dev/null \
+    | sed -n 's/^ *INFOPLIST_FILE = //p' | head -1)"
+  [ -f "$info_plist" ] || die "no Info.plist at $info_plist."
+  require_ed_key "$info_plist"
+  [ "$(plist_value "$info_plist" CFBundleVersion)" = "$(plist_value "$info_plist" CFBundleShortVersionString)" ] \
+    || die "CFBundleVersion must equal CFBundleShortVersionString: the update feed sends the release version as sparkle:version."
+  if [ "$NOTES_MODE" = file ]; then
+    local notes
+    notes="$(notes_file "$(plist_value "$info_plist" CFBundleShortVersionString)")"
+    [ -f "$notes" ] || die "write the user-facing notes first: ${notes#"$ROOT"/} (## New / ## Improved / ## Fixed, nothing internal)."
+  fi
+
+  step "2. Archive and export, signed by the pinned identity only"
+  SIGNING_SHA1="$(product_secret "$PRODUCT_PATH" DEVELOPER_ID_G2_SHA1 | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+  [ -n "$SIGNING_SHA1" ] || die "DEVELOPER_ID_G2_SHA1 is missing from Infisical prod $PRODUCT_PATH."
+  case "$SIGNING_SHA1" in
+    "$SHA1_PREFIX"*) ;;
+    *) die "Infisical's DEVELOPER_ID_G2_SHA1 does not start with $SHA1_PREFIX: not the pinned identity." ;;
+  esac
+  "$SKILL_SCRIPTS/build-keychain" "$SIGNING_SHA1" "$P12_SECRET" "$P12_PASSWORD_SECRET" \
+    "${INFISICAL[@]}" --env="$ADMIN_ENV" --path="$ADMIN_PATH" || exit 1
+  load_api_key
+  local identities
+  identities="$(security find-identity -v -p codesigning)"
+  grep -qiF " $SIGNING_SHA1 " <<<"$identities" \
+    || die "the keychain search list has no codesigning identity with SHA-1 $SIGNING_SHA1."
+  fetch_profile
+  build_settings
+
+  local archive="$WORK/$SCHEME.xcarchive" export_dir="$WORK/export"
+  hide_xcode_accounts
+  xcodebuild archive "${API_KEY[@]}" -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+    -destination 'generic/platform=macOS' -archivePath "$archive" -clonedSourcePackagesDirPath "$ROOT/build/spm" \
+    CODE_SIGN_IDENTITY="$SIGNING_SHA1" CODE_SIGN_STYLE=Manual ${BUILD_SETTINGS[@]+"${BUILD_SETTINGS[@]}"}
+  export_options >"$WORK/ExportOptions.plist"
+  xcodebuild -exportArchive "${API_KEY[@]}" -archivePath "$archive" -exportPath "$export_dir" \
+    -exportOptionsPlist "$WORK/ExportOptions.plist"
+  release_xcode_accounts
+
+  local app="$export_dir/$NAME.app"
+  [ -d "$app" ] || die "the export produced no $NAME.app."
+  require_ed_key "$app/Contents/Info.plist"
+  [ "$(signer_sha1 "$app")" = "$SIGNING_SHA1" ] || die "the exported app is not signed by the identity with SHA-1 $SIGNING_SHA1."
+  refuse_debug_packages "$app"
+  local version
+  version="$(plist_value "$app/Contents/Info.plist" CFBundleShortVersionString)"
+  [ -n "$version" ] || die "the exported app has no CFBundleShortVersionString."
+  require_tag_at_head "v$version"
+  draft_exists "v$version" || true
+
+  step "3. DMG: sign, notarize, staple"
+  local dmg_dir="$WORK/dmg" stage="$WORK/stage" dmg gatekeeper
+  mkdir -p "$dmg_dir" "$stage"
+  cp -R "$app" "$stage/"
+  dmg="$dmg_dir/${DMG_BASE}_${version}_universal.dmg"
+  create-dmg --volname "$NAME" --app-drop-link 400 120 --icon "$NAME.app" 160 120 \
+    --codesign "$SIGNING_SHA1" "$dmg_dir/$DMG_BASE.dmg" "$stage"
+  mv "$dmg_dir/$DMG_BASE.dmg" "$dmg"
+  notarize "$dmg"
+  xcrun stapler staple "$dmg" || die "stapler could not staple $dmg."
+  xcrun stapler validate "$dmg" >/dev/null || die "the DMG has no valid staple."
+  gatekeeper="$(spctl -a -vvv -t install "$dmg" 2>&1)" || die "Gatekeeper rejected the DMG: $gatekeeper"
+  grep -q 'Notarized Developer ID' <<<"$gatekeeper" \
+    || die "Gatekeeper does not report the DMG as Notarized Developer ID."
+
+  step "4. Appcast signature, over the stapled DMG"
+  local generate_appcast sig len
+  generate_appcast="$(find_generate_appcast)"
+  product_secret "$PRODUCT_PATH" SPARKLE_ED_PRIVATE_KEY \
+    | "$generate_appcast" --ed-key-file - -o "$dmg_dir/appcast.xml" "$dmg_dir"
+  sig="$(grep -o 'sparkle:edSignature="[^"]*"' "$dmg_dir/appcast.xml" | head -1 || true)"
+  len="$(grep -o 'length="[0-9]*"' "$dmg_dir/appcast.xml" | head -1 || true)"
+  [ -n "$sig" ] && [ -n "$len" ] \
+    || die "generate_appcast wrote no edSignature for $dmg; is SPARKLE_ED_PRIVATE_KEY in Infisical prod $PRODUCT_PATH?"
+  printf '%s %s\n' "$sig" "$len" >"$dmg.sig"
+
+  step "5. Draft release on $REPO"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '\n--dry-run: nothing published. %s and its .sig are in %s\n' "$(basename "$dmg")" "$dmg_dir"
+    exit 0
+  fi
+  publish_draft "v$version" "$dmg" "$dmg.sig"
+  printf '\nDrafted v%s on %s: %s and its .sig.\n' "$version" "$REPO" "$(basename "$dmg")"
+}
+
+[ "${BASH_SOURCE[0]}" != "$0" ] || main "$@"

@@ -67,7 +67,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 | Park and resume | `coduo-afk-park` | A resume note on each epic's PR |
 | Land it | `coduo-land-pr` | Merged PR, closed issues, no leftover branches or worktrees |
 | Send a build to TestFlight | `coduo-testflight` | A cloud build from a pushed commit, processed in TestFlight with the repo's build number |
-| Release a Mac app | `coduo-release-mac-app` | One local command from a pushed commit to a signed, notarized, published build and a verified update feed |
+| Release a Mac app | `coduo-release-mac-app` | One shared script, run from any account through a 1-file config and a shim in the app, from a pushed commit to a signed, notarized, drafted build and a verified update feed |
 | Set up Mac app testing | `coduo-mac-test-setup` | An owner-run wizard for staging test accounts, the test sign-in and a probe that production stays off |
 
 ## All skills

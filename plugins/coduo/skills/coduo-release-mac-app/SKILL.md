@@ -8,7 +8,14 @@ disable-model-invocation: false
 
 A release is cut **locally**, by one script, from a pushed commit. A private GitHub Release is the artifact store; the product's site serves the download and the update feed from it with a read-only token. No CI release workflow: a macOS runner costs more than the Mac in front of you, and the signing identity already lives in its keychain.
 
-Read the project's release script and `AGENTS.md` first; they bind every `<name>` below. Everything project-specific (repo, tag format, signing identity name, notary profile, secret names) sits in that script's header or in one small `release.env.example`. Never hard-code a team id, token or path into this skill's output.
+One script does steps 1 to 8 for every Coduo Mac app: `scripts/release-mac` in this skill. The app repo holds only `release/mac.json` ([docs/config.md](docs/config.md)) and a shim at `scripts/release-mac.sh` ([templates/release-mac.sh](templates/release-mac.sh)) that runs the skill's script at the commit pinned in the config. Read the app's `release/mac.json` and `AGENTS.md` first; they bind every `<name>` below. Never hard-code a team id, token or path into this skill's output.
+
+```bash
+scripts/release-mac.sh --dry-run   # build, sign, notarize, sign the feed; publish nothing
+scripts/release-mac.sh             # the same, then draft the GitHub Release
+```
+
+An app still on its own copy of the script is ported with [docs/porting.md](docs/porting.md).
 
 ## Steps
 
@@ -25,19 +32,21 @@ Read the project's release script and `AGENTS.md` first; they bind every `<name>
 
 ## Sparkle on a coduo.co site
 
-- **`SPARKLE_BIN`** points the release script at the folder holding `generate_appcast` and `sign_update` when they are not on `PATH` (Mico's `scripts/release-mac.sh`; Sparkle's SPM checkout keeps them under `SourcePackages/artifacts/sparkle/Sparkle/bin`). The script dies naming the variable, not after notarizing.
+- **`generate_appcast` comes from the build.** The archive clones packages into `build/spm`, and the script takes `generate_appcast` from Sparkle's artifact there. `SPARKLE_BIN` or `PATH` overrides it.
 - **The feed URL in the app is on www**: `SUFeedURL` = `https://www.coduo.co/<slug>/appcast.xml`. Bare `coduo.co` answers a 308, and a feed fetch that follows it is one more hop that can fail.
 - **Never remove a feed route an installed app reads.** The URL baked into shipped builds is the update channel; delete or rename the route (a product renamed, a site moved from Vercel to a Worker) and every installed copy stops seeing updates, silently. Keep the old path answering, or redirect it to the new feed, for as long as any shipped build carries it.
 - **Watch the feed URL.** On a product's first release, add `https://www.coduo.co/<slug>/appcast.xml` to a free uptime monitor with email alerts. That one URL exercises Vercel, the release-read token and GitHub, and a broken feed fails silently.
 - **A fix for a broken build ships as a critical update.** Mark it in the appcast item with `<sparkle:criticalUpdate/>` so Sparkle won't let users skip it, and set `sparkle:minimumAutoupdateVersion` only when older builds cannot update straight to the new one.
 
-## Signing from a second account
+## Signing on any account
 
-An account whose login keychain is locked to agents signs from a build keychain, `~/Library/Keychains/coduo-build.keychain-db`, with its password in `~/Library/Keychains/coduo-build.pass` (mode 600). One build keychain serves every product on that account.
+Any macOS account releases after `infisical login`, `gh auth login` and `brew install create-dmg xcodegen gh infisical`. Nothing else is set up by hand.
 
-- **The release script unlocks it.** When both files exist, `security unlock-keychain -p "$(cat <pass>)" <keychain>` runs before any signing step, and the script dies naming `scripts/release-keychain` if it fails.
-- **`scripts/release-keychain [<identity.p12>]` sets it up, once per account, in that account's own Terminal.** It creates the keychain and pass file if absent, puts the keychain first in the user search list, imports the `.p12` unless the keychain already holds the Developer ID Application identity, sets the key partition list for `codesign`, and stores the product's notary profile there (`notarytool store-credentials <profile> --keychain <keychain>`), then checks it with `notarytool history`. It refuses a build keychain that exists without its pass file, since another project's certificates live there.
-- **The `.p12` is a hand-off, not a store.** The owner exports the identity from the Mac that holds it, the second account imports it, and the file is deleted. Its password travels outside chat.
+- **Build keychain.** `scripts/build-keychain <SHA-1> <p12 secret> <password secret> <infisical flags>` creates `~/Library/Keychains/coduo-build.keychain-db` and its pass file (mode 600) on first run, unlocks it, puts it first in the user search list with login and the others kept, and imports the identity from Infisical when the keychain lacks that SHA-1. It matches by SHA-1 only: an older Developer ID certificate carries the same name. It refuses a build keychain that exists without its pass file, since another project's certificates live there. `release-mac` calls it with the Developer ID pin; an iOS script can call it with an Apple Distribution identity.
+- **App Store Connect API key, no Apple ID.** `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` from the admin path sign xcodebuild's provisioning calls and `notarytool --key/--key-id/--issuer`. The `.p8` lives in a private temp folder for the run only.
+- **Manual signing, Xcode's Apple IDs hidden.** Archive and export sign manually with the pinned SHA-1. Around those two calls the script hides Xcode's Apple ID list (stashed under `~/.cache/coduo-build`, put back on any exit, one signed build at a time), so xcodebuild uses the API key and not whichever Apple ID the account signed into.
+- **Provisioning profile.** When `profile` is set and not installed, the script downloads it with `asc profiles download` into `~/Library/Developer/Xcode/UserData/Provisioning Profiles`; without `asc`, xcodebuild fetches it with the API key.
+- **The `.p12` lives in the secret store.** The owner exports the identity once and stores it base64 with its password at the admin path. No Mac hands a `.p12` to another.
 
 ## The site's read token
 
@@ -50,7 +59,7 @@ A token cannot be minted by an agent. The owner creates it once and pipes it int
 | Step | Failure | Do |
 |---|---|---|
 | 1 | tag already on another commit | move to a new version; never move a tag |
-| 4 | identity not in keychain | list `security find-identity -v -p codesigning`, compare with the pinned SHA-1; on a second account, run `scripts/release-keychain` |
+| 4 | identity not in keychain | list `security find-identity -v -p codesigning`, compare with the pinned SHA-1; check the `.p12` secrets at the admin path hold that certificate |
 | 5 | notary `Invalid` | `notarytool log <id>`; fix the named binary (usually a nested helper without hardened runtime) and rebuild |
 | 5 | notary hangs | Apple has no SLA; wait, then resubmit once |
 | 6 | no signature in output | the key is missing or wrong at the product's secret-store path; fix before upload, a missing `.sig` breaks every installed app silently |
@@ -61,6 +70,6 @@ A token cannot be minted by an agent. The owner creates it once and pipes it int
 
 Every failure ends in a lesson: add the check to the script so the next release stops there, not after notarizing.
 
-## Make it one command
+## Change the shared script
 
-If the project has no single script, write one that is steps 1 to 8 in order, takes the version as its only argument, has a `--dry-run` that stops before step 8, and dies on the first failed assertion with the fix in the message. Keep it one file. Repeat releases then cost one command plus steps 9 and 10.
+Edit `scripts/release-mac` and run `scripts/release-mac.test.sh`, which stubs every tool and runs the guards and whole dry runs in scratch repos. A fix to one app's release is a change here plus a new `skill_ref` in each app, never a local copy.
