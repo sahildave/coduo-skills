@@ -85,6 +85,6 @@ The repo must be under the `Coduo-Studio` org, where Depot and the Infisical OID
 Then hand the owner these one-time steps; an agent cannot do them:
 
 1. Install Depot's GitHub app on the repo (Depot dashboard > GitHub > repository access).
-2. In Infisical, let the OIDC machine identity trust the repo's release tags only: subject `repo:Coduo-Studio/<repo>:ref:refs/tags/release-mac/depot/*`. A wider subject lets any branch's workflow read the signing secrets. Set the repo variable `INFISICAL_IDENTITY_ID` to that identity, or rely on the org variable.
+2. In Infisical, let the OIDC machine identity trust the repo's release tags only: subject `repo:Coduo-Studio@310535505/<repo>@<repo id>:ref:refs/tags/release-mac/depot/*`, where `<repo id>` is `gh api repos/Coduo-Studio/<repo> --jq .id`. GitHub sends the owner and repo with their numeric ids, so a subject without them never matches. A wider subject lets any branch's workflow read the signing secrets. Set the repo variable `INFISICAL_IDENTITY_ID` to that identity: the workflow passes it to `infisical login`, and an unset one fails with `please provide machine-identity-id flag`.
 
 Check with `scripts/release-mac.sh --dry-run`. It ends `--dry-run: nothing published` after the Depot run.

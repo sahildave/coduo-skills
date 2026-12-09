@@ -432,8 +432,8 @@ if grep -rn "brew install" "$HERE/.." --exclude="$(basename "${BASH_SOURCE[0]}")
 else
   echo "ok   every brew install line has jq"
 fi
-grep -qF 'repo:Coduo-Studio/<repo>:ref:refs/tags/release-mac/depot/*' "$HERE/../docs/porting.md" \
-  && ! grep -qF 'repo:Coduo-Studio/<repo>:*' "$HERE/../docs/porting.md" \
+grep -qF 'repo:Coduo-Studio@310535505/<repo>@<repo id>:ref:refs/tags/release-mac/depot/*' "$HERE/../docs/porting.md" \
+  && ! grep -qF '<repo id>:*' "$HERE/../docs/porting.md" \
   && echo "ok   porting trusts only the release tags" || fail "porting's OIDC subject is not the release-mac/depot tags"
 
 [ "$FAILS" -eq 0 ] && echo "all guards hold" || {
