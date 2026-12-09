@@ -105,13 +105,6 @@ printf '#!/usr/bin/env bash\n' >"$TMP/bin/xcodegen"
 cat >"$TMP/bin/asc" <<'STUB'
 #!/usr/bin/env bash
 echo "asc $*" >>"$TOOL_LOG"
-case "$1 $2 $3" in
-  "xcode-cloud products list") echo '{"data":[{"id":"p1"},{"id":"p2"}]}' ;;
-  "xcode-cloud products build-runs")
-    start="$(date -u +%Y-%m-01T01:00:00Z)"
-    end="$(date -u -j -v+"${ASC_MINUTES:-0}"M -f %Y-%m-%dT%H:%M:%SZ "$start" +%Y-%m-%dT%H:%M:%S.000Z)"
-    printf '{"data":[{"attributes":{"startedDate":"%s","finishedDate":"%s"}},{"attributes":{"startedDate":"2000-01-01T00:00:00Z","finishedDate":"2000-01-09T00:00:00Z"}}]}\n' "$start" "$end" ;;
-esac
 STUB
 printf '#!/usr/bin/env bash\ntouch "${@: -2:1}"\n' >"$TMP/bin/create-dmg"
 printf '#!/usr/bin/env bash\nyes "0000 T _other_symbol" | head -n 100000\necho "${NM_SYMBOLS:-}"\n' >"$TMP/bin/nm"
@@ -132,19 +125,17 @@ STUB
 cat >"$TMP/bin/infisical" <<'STUB'
 #!/usr/bin/env bash
 echo "infisical $*" >>"$TOOL_LOG"
-[ "$1" = login ] && { echo stub-machine-token; exit 0; }
 if [ "$1" = run ]; then name="${*: -1}"; else name="$3"; fi
 case " ${STUB_MISSING:-} " in *" $name "*) exit 1 ;; esac
 case "$name" in
   DEVELOPER_ID_G2_SHA1) echo "${STUB_PIN:-95383869aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}" ;;
   SPARKLE_ED_PRIVATE_KEY) echo stub-ed-key ;;
-  NEXT_PUBLIC_POSTHOG_KEY) case "$*" in *--path=/products/other*) echo phc_stub ;; *) exit 1 ;; esac ;;
+  NEXT_PUBLIC_POSTHOG_KEY) case "$*" in *--path=/products/other*) echo 'phc_stub_secret//tail' ;; *) exit 1 ;; esac ;;
   ASC_KEY_P8) printf -- '-----BEGIN PRIVATE KEY-----\nstub\n-----END PRIVATE KEY-----\n' ;;
   ASC_KEY_ID) echo STUBKEYID ;;
   ASC_ISSUER_ID) echo stub-issuer ;;
   DEVELOPER_ID_G2_P12_B64) echo cDEy ;;
   DEVELOPER_ID_G2_P12_PASSWORD) echo stub-pw ;;
-  MAC_RELEASE_GITHUB_TOKEN) echo stub-gh-token ;;
   *) exit 1 ;;
 esac
 STUB
@@ -184,6 +175,11 @@ cat >"$TMP/bin/xcodebuild" <<'STUB'
 echo "xcodebuild $*" >>"$TOOL_LOG"
 [ -f "$DEFAULTS_STORE" ] || echo "xcodebuild ran with the Xcode accounts hidden" >>"$TOOL_LOG"
 [ "$XCODEBUILD_FAIL" = "$1" ] && exit 65
+prev=""
+for a in "$@"; do
+  [ "$prev" = -xcconfig ] && { cp "$a" "$TMP_XCCONFIG"; echo "xcconfig mode $(stat -f %Lp "$a")" >>"$TOOL_LOG"; }
+  prev="$a"
+done
 case "$*" in
   *-showBuildSettings*) echo "    INFOPLIST_FILE = Info.plist" ;;
   *-exportArchive*)
@@ -195,7 +191,7 @@ case "$*" in
 esac
 STUB
 XCODE_ACCOUNTS='( { identifier = stub-apple-id; } )'
-export XCODE_ACCOUNTS DEFAULTS_STORE="$TMP/xcode-accounts" TMP_EXPORT_OPTIONS="$TMP/ExportOptions.plist"
+export XCODE_ACCOUNTS DEFAULTS_STORE="$TMP/xcode-accounts" TMP_EXPORT_OPTIONS="$TMP/ExportOptions.plist" TMP_XCCONFIG="$TMP/secrets.xcconfig"
 cat >"$TMP/bin/defaults" <<'STUB'
 #!/usr/bin/env bash
 echo "defaults $*" >>"$TOOL_LOG"
@@ -238,7 +234,7 @@ PLIST
 cp "$TMP/rel/Info.plist" "$STUB_APP/Contents/Info.plist"
 cat >"$TMP/rel/release/mac.json" <<'JSON'
 {
-  "skill_ref": "unused",
+  "skill_ref": "0000000000000000000000000000000000000000",
   "name": "Walkie Talkie",
   "scheme": "WalkieTalkie",
   "repo": "o/walkie-talkie",
@@ -291,7 +287,12 @@ logged "the .p8 was private while notarytool read it" 'key file private: '
 logged "the DMG was stapled" 'xcrun stapler staple .*_universal\.dmg'
 logged "archive got the API key" 'xcodebuild archive -allowProvisioningUpdates -authenticationKeyPath [^ ]+ -authenticationKeyID STUBKEYID -authenticationKeyIssuerID stub-issuer'
 logged "archive signs with the pinned SHA-1" "xcodebuild archive .*CODE_SIGN_IDENTITY=$G2 CODE_SIGN_STYLE=Manual"
-logged "archive got the build settings and the secret one from its own path" 'xcodebuild archive .*WALKIE_POSTHOG_HOST=https://eu.i.posthog.com WALKIE_POSTHOG_KEY=phc_stub'
+logged "archive got the literal build settings" 'xcodebuild archive .*WALKIE_POSTHOG_HOST=https://eu.i.posthog.com'
+logged "archive read the build secrets from an xcconfig" 'xcodebuild archive .*-xcconfig [^ ]+\.xcconfig'
+logged "the build secrets xcconfig was private while xcodebuild read it" '^xcconfig mode 600$'
+grep -q 'phc_stub_secret' "$TOOL_LOG" && fail "a build secret reached the xcodebuild command line"
+grep -qxF 'WALKIE_POSTHOG_KEY = phc_stub_secret/$()/tail' "$TMP_XCCONFIG" 2>/dev/null \
+  || fail "the xcconfig lacks the secret from its own path, // kept from starting a comment"
 logged "the signed xcodebuild ran with the Xcode accounts hidden" 'xcodebuild ran with the Xcode accounts hidden'
 logged "export got the API key" 'xcodebuild -exportArchive -allowProvisioningUpdates -authenticationKeyPath [^ ]+ -authenticationKeyID STUBKEYID'
 logged "a missing profile is fetched with asc" 'asc profiles download --all --name Walkie Developer ID --output-dir .*/Provisioning Profiles'
@@ -320,80 +321,94 @@ GH_DRAFT=missing NOTARY_STATUS=Invalid dry_run "a notary verdict other than Acce
 GH_DRAFT=missing SPCTL=sigpipe dry_run "spctl hitting a closed pipe is no false stop" 0 "nothing published"
 GH_DRAFT=missing SPCTL=rejected dry_run "Gatekeeper rejection still stops" 1 "Gatekeeper"
 
-for cfg in nocloud xcode depotonly settings; do mkdir -p "$TMP/cfg/$cfg/release"; done
+for cfg in nocloud depot legacy; do mkdir -p "$TMP/cfg/$cfg/release"; done
 jq 'del(.build_settings, .build_secrets)' "$TMP/rel/release/mac.json" >"$TMP/cfg/nocloud/release/mac.json"
-jq '.cloud = {asc_app_id: "123"}' "$TMP/cfg/nocloud/release/mac.json" >"$TMP/cfg/xcode/release/mac.json"
-jq '.cloud = {}' "$TMP/cfg/nocloud/release/mac.json" >"$TMP/cfg/depotonly/release/mac.json"
-jq '.cloud = {asc_app_id: "123"}' "$TMP/rel/release/mac.json" >"$TMP/cfg/settings/release/mac.json"
+jq '.cloud = {}' "$TMP/rel/release/mac.json" >"$TMP/cfg/depot/release/mac.json"
+jq '.cloud = {asc_app_id: "123"}' "$TMP/cfg/nocloud/release/mac.json" >"$TMP/cfg/legacy/release/mac.json"
 pick() {
   ROOT="$TMP/cfg/$1"
   load_config
-  SECRETS="$TMP/pick-secrets"
-  mkdir -p "$SECRETS"
   RUN_PATH="$2"
   choose_path
   [ "$RUN_PATH" = "$3" ] || die "chose ${RUN_PATH:-nothing}, not $3"
 }
 CI='' check "no cloud section builds here" pass pick nocloud "" local
-CI='' check "no cloud section refuses --depot" die pick nocloud depot depot
-CI='' ASC_MINUTES=600 check "under the budget goes to Xcode Cloud" pass pick xcode "" xcode-cloud
-CI='' ASC_MINUTES=700 check "over the budget goes to Depot" pass pick xcode "" depot
-CI='' ASC_MINUTES=0 check "--local builds here under the budget" pass pick xcode local local
-CI='' ASC_MINUTES=0 check "--depot goes to Depot under the budget" pass pick xcode depot depot
-CI='' check "no asc_app_id goes to Depot" pass pick depotonly "" depot
-CI='' ASC_MINUTES=0 check "build settings keep Xcode Cloud out" pass pick settings "" depot
-CI='' check "--ci on a user account is refused" die pick xcode ci ci
-CI=true check "--ci on a CI Mac builds there" pass pick xcode ci ci
+CI='' check "a cloud section goes to Depot" pass pick depot "" depot
+CI='' check "an old asc_app_id still goes to Depot" pass pick legacy "" depot
+CI='' check "--local builds here with a cloud section" pass pick depot local local
+CI='' check "--ci on a user account is refused" die pick depot ci ci
+CI=true check "--ci on a CI Mac builds there" pass pick depot ci ci
+DRY_ARGS=--depot dry_run "--depot is gone" 1 "usage"
+if grep -rnE "xcode.cloud|asc_app_id|MAC_RELEASE_GITHUB_TOKEN|universal.auth|ci_scripts|--prepare|--archive" "$HERE/.." --exclude="$(basename "${BASH_SOURCE[0]}")"; then
+  fail "the Xcode Cloud path is still in the skill"
+else
+  echo "ok   no Xcode Cloud path left in the skill"
+fi
 : >"$TOOL_LOG"
 CI='' check "the throwaway keychain refuses a user account" die ci_keychain
 grep -q 'security create-keychain' "$TOOL_LOG" && fail "a user account got a throwaway keychain"
 
-CI=true DRY_ARGS=--ci INFISICAL_CLIENT_ID=id INFISICAL_CLIENT_SECRET=secret GH_DRAFT=missing \
+CI=true DRY_ARGS=--ci INFISICAL_TOKEN=t GH_TOKEN=t GH_DRAFT=missing \
   dry_run "a CI dry run builds from the throwaway keychain" 0 "nothing published"
-logged "CI signs in with universal auth" 'infisical login --method=universal-auth --client-id=id'
 logged "CI makes a throwaway keychain" 'security create-keychain -p [^ ]+ .*/coduo-ci\.keychain-db'
 logged "CI puts it first" 'security list-keychains -d user -s .*/coduo-ci\.keychain-db /Library/Keychains/Other\.keychain-db$'
 grep -q 'coduo-build' "$TOOL_LOG" && fail "CI touched the build keychain"
 no_secrets_left
-CI=true DRY_ARGS="--ci --archive $TMP/rel" INFISICAL_TOKEN=t GH_DRAFT=missing \
-  dry_run "an outside archive with build settings is refused" 1 "lacks this app's build_settings"
-cp "$TMP/cfg/xcode/release/mac.json" "$TMP/rel/release/mac.json"
-mkdir -p "$TMP/cloud.xcarchive"
-CI=true DRY_ARGS="--ci --prepare" INFISICAL_TOKEN=t GH_DRAFT=missing \
-  dry_run "Xcode Cloud's post-clone readies the keychain and stops" 0 "--prepare: the CI keychain holds"
-grep -q 'xcodebuild archive\|notarytool' "$TOOL_LOG" && fail "--prepare built or notarized"
-CI=true DRY_ARGS="--ci --archive $TMP/cloud.xcarchive" INFISICAL_TOKEN=t GH_DRAFT=missing \
-  dry_run "Xcode Cloud's archive is exported, notarized and signed" 0 "nothing published"
-grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "an outside archive was rebuilt"
-logged "the outside archive is exported" "xcodebuild -exportArchive .*-archivePath $TMP/cloud\.xcarchive"
-git -C "$TMP/rel" checkout -q release/mac.json
+CI=true DRY_ARGS=--ci GH_TOKEN=t GH_DRAFT=missing dry_run "CI without an Infisical token stops" 1 "INFISICAL_TOKEN"
+CI=true DRY_ARGS=--ci INFISICAL_TOKEN=t GH_DRAFT=missing dry_run "CI without a GitHub token stops" 1 "GH_TOKEN"
 DRY_ARGS="--local --ci" dry_run "two paths at once are refused" 1 "usage"
-DRY_ARGS="--prepare" dry_run "--prepare off CI is refused" 1 "run only with --ci"
+
+lock_run() {
+  local out code
+  printf '%s' "$XCODE_ACCOUNTS" >"$DEFAULTS_STORE"
+  out="$(PATH="$TMP/bin:$PATH" perl -e 'alarm shift; exec @ARGV' "$2" bash -c 'set -euo pipefail
+    source "$1"; BUILD_STATE="$2"; ACCOUNTS_LOCK="$2/xcode-accounts.lock"; ACCOUNTS_STASH="$2/xcode-accounts.plist"
+    SECRETS="$(mktemp -d "$2/s.XXXX")"; hide_xcode_accounts; release_xcode_accounts; echo "took the lock"' _ "$SCRIPT" "$TMP/lock" 2>&1)"
+  code=$?
+  if [ "$code" = "$3" ] && grep -qF -- "$4" <<<"$out"; then echo "ok   $1 (exit $code)"; else fail "$1: wanted exit $3 and '$4', got exit $code: $out"; fi
+}
+rm -rf "$TMP/lock" && mkdir -p "$TMP/lock/xcode-accounts.lock" && touch -t 202001010000 "$TMP/lock/xcode-accounts.lock"
+lock_run "a lock with no pid older than 10 s is stale and removed" 8 0 "took the lock"
+rm -rf "$TMP/lock" && mkdir -p "$TMP/lock/xcode-accounts.lock"
+lock_run "a fresh lock with no pid yet is waited on" 3 142 "waiting for the signed build"
+rm -rf "$TMP/lock" && mkdir -p "$TMP/lock" && printf '%s' "$XCODE_ACCOUNTS" >"$TMP/lock/xcode-accounts.plist"
+lock_run "the putting-back message gives the manual restore command" 8 0 "defaults write com.apple.dt.Xcode DVTDeveloperAccountManagerAppleIDLists \"\$(cat $TMP/lock/xcode-accounts.plist)\""
 
 shim_run() {
   local out
-  out="$(HOME="$TMP/shim-home" CLAUDE_CONFIG_DIR="$TMP/shim-claude" bash "$TMP/app/scripts/release-mac.sh" --dry-run 2>&1)"
+  out="$(HOME="$TMP/shim-home" bash "$TMP/app/scripts/release-mac.sh" --dry-run 2>&1)"
   if grep -qF -- "$2" <<<"$out"; then echo "ok   $1"; else fail "$1: wanted '$2', got: $out"; fi
+  [ -z "${3:-}" ] || [ "$(grep -c . <<<"$out")" = "$3" ] || fail "$1: wanted $3 lines, got: $out"
 }
-mkdir -p "$TMP/skills/plugins/coduo/skills/coduo-release-mac-app/scripts" "$TMP/app/scripts" "$TMP/app/release" "$TMP/shim-claude/plugins"
+mkdir -p "$TMP/skills/plugins/coduo/skills/coduo-release-mac-app/scripts" "$TMP/app/scripts" "$TMP/app/release"
 printf '#!/usr/bin/env bash\necho "fetched copy ran in $PWD with $*"\n' >"$TMP/skills/plugins/coduo/skills/coduo-release-mac-app/scripts/release-mac"
 chmod +x "$TMP/skills/plugins/coduo/skills/coduo-release-mac-app/scripts/release-mac"
 git -C "$TMP/skills" init -q && git -C "$TMP/skills" add -A && git -C "$TMP/skills" -c user.name=t -c user.email=t@t commit -q -m skill
 SKILL_SHA="$(git -C "$TMP/skills" rev-parse HEAD)"
-printf '{"skill_ref":"%s","skill_repo":"file://%s"}\n' "$SKILL_SHA" "$TMP/skills" >"$TMP/app/release/mac.json"
+pin() { printf '{"skill_ref":"%s","skill_repo":"file://%s"}\n' "$1" "$TMP/skills" >"$TMP/app/release/mac.json"; }
 cp "$SHIM" "$TMP/app/scripts/release-mac.sh"
 APP_ROOT="$(cd "$TMP/app" && pwd)"
-shim_run "the shim fetches the pinned ref when nothing is installed" "fetched copy ran in $APP_ROOT with --dry-run"
+pin main
+shim_run "the shim refuses a skill_ref that is not a full SHA" "not a 40-hex commit SHA"
+pin "${SKILL_SHA:0:12}"
+shim_run "the shim refuses a short SHA" "not a 40-hex commit SHA"
+pin "$SKILL_SHA"
+shim_run "the shim fetches the pinned ref" "fetched copy ran in $APP_ROOT with --dry-run"
 [ -d "$TMP/shim-home/.cache/coduo-release/$SKILL_SHA" ] || fail "the fetch was not cached under the pinned ref"
-mkdir -p "$TMP/installed/skills/coduo-release-mac-app/scripts"
-printf '#!/usr/bin/env bash\necho "installed copy ran"\n' >"$TMP/installed/skills/coduo-release-mac-app/scripts/release-mac"
-chmod +x "$TMP/installed/skills/coduo-release-mac-app/scripts/release-mac"
-printf '{"plugins":{"coduo@coduo-skills":[{"installPath":"%s","gitCommitSha":"%s"}]}}\n' "$TMP/installed" "$SKILL_SHA" >"$TMP/shim-claude/plugins/installed_plugins.json"
-shim_run "the shim prefers an installed copy at the pinned ref" "installed copy ran"
-printf '{"plugins":{"coduo@coduo-skills":[{"installPath":"%s","gitCommitSha":"other"}]}}\n' "$TMP/installed" >"$TMP/shim-claude/plugins/installed_plugins.json"
-shim_run "the shim skips an installed copy at another ref" "fetched copy ran"
+shim_run "the shim runs the cached copy again" "fetched copy ran"
+git -C "$TMP/shim-home/.cache/coduo-release/$SKILL_SHA" -c user.name=t -c user.email=t@t commit -q --allow-empty -m drift
+shim_run "the shim refuses a cache at another commit" "is not at $SKILL_SHA"
 printf '#!/usr/bin/env bash\necho "override ran"\n' >"$TMP/override" && chmod +x "$TMP/override"
-CODUO_RELEASE_MAC="$TMP/override" shim_run "CODUO_RELEASE_MAC wins" "override ran"
+CODUO_RELEASE_MAC="$TMP/override" shim_run "CODUO_RELEASE_MAC wins and says so in one line" "CODUO_RELEASE_MAC=$TMP/override overrides skill_ref" 2
+
+if grep -rn "brew install" "$HERE/.." --exclude="$(basename "${BASH_SOURCE[0]}")" | grep -v '\bjq\b'; then
+  fail "a brew install line lacks jq"
+else
+  echo "ok   every brew install line has jq"
+fi
+grep -qF 'repo:Coduo-Studio/<repo>:ref:refs/tags/release-mac/depot/*' "$HERE/../docs/porting.md" \
+  && ! grep -qF 'repo:Coduo-Studio/<repo>:*' "$HERE/../docs/porting.md" \
+  && echo "ok   porting trusts only the release tags" || fail "porting's OIDC subject is not the release-mac/depot tags"
 
 [ "$FAILS" -eq 0 ] && echo "all guards hold" || {
   echo "$FAILS failed"

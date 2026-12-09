@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ref="$(jq -r .skill_ref release/mac.json)"
-installed="$(jq -r --arg ref "$ref" '.plugins["coduo@coduo-skills"][]? | select(.gitCommitSha == $ref) | .installPath' \
-  "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" 2>/dev/null | head -1 || true)"
-script="${CODUO_RELEASE_MAC:-$installed/skills/coduo-release-mac-app/scripts/release-mac}"
-if [ -z "$installed" ] && [ -z "${CODUO_RELEASE_MAC:-}" ]; then
-  cache="$HOME/.cache/coduo-release/$ref"
-  if [ ! -d "$cache" ]; then
-    rm -rf "$cache.tmp" && git init -q "$cache.tmp"
-    git -C "$cache.tmp" fetch -q --depth 1 "$(jq -r .skill_repo release/mac.json)" "$ref"
-    git -C "$cache.tmp" checkout -q FETCH_HEAD && mv "$cache.tmp" "$cache"
-  fi
-  script="$cache/plugins/coduo/skills/coduo-release-mac-app/scripts/release-mac"
+if [ -n "${CODUO_RELEASE_MAC:-}" ]; then
+  echo "release-mac.sh: CODUO_RELEASE_MAC=$CODUO_RELEASE_MAC overrides skill_ref in release/mac.json" >&2
+  exec "$CODUO_RELEASE_MAC" "$@"
 fi
-exec "$script" "$@"
+ref="$(jq -r .skill_ref release/mac.json)"
+[[ "$ref" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "release-mac.sh: skill_ref in release/mac.json is not a 40-hex commit SHA: $ref" >&2
+  exit 1
+}
+cache="$HOME/.cache/coduo-release/$ref"
+if [ ! -d "$cache" ]; then
+  rm -rf "$cache.tmp" && git init -q "$cache.tmp"
+  git -C "$cache.tmp" fetch -q --depth 1 "$(jq -r .skill_repo release/mac.json)" "$ref"
+  git -C "$cache.tmp" checkout -q FETCH_HEAD && mv "$cache.tmp" "$cache"
+fi
+[ "$(git -C "$cache" rev-parse HEAD)" = "$ref" ] || {
+  echo "release-mac.sh: $cache is not at $ref; delete it and run again" >&2
+  exit 1
+}
+exec "$cache/plugins/coduo/skills/coduo-release-mac-app/scripts/release-mac" "$@"

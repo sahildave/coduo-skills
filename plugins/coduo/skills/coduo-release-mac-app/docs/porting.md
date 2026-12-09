@@ -54,7 +54,7 @@ The product path needs `DEVELOPER_ID_G2_SHA1` and `SPARKLE_ED_PRIVATE_KEY`, plus
 
 ## 4. Replace the script with the shim
 
-Copy `templates/release-mac.sh` from this skill over the app's `scripts/release-mac.sh`, byte for byte, and keep it executable. It runs `$CODUO_RELEASE_MAC` if set, else an installed coduo plugin at `skill_ref`, else a shallow fetch of `skill_ref` into `~/.cache/coduo-release/<ref>`.
+Copy `templates/release-mac.sh` from this skill over the app's `scripts/release-mac.sh`, byte for byte, and keep it executable. It refuses a `skill_ref` that is not a 40-hex SHA, shallow-fetches that commit into `~/.cache/coduo-release/<ref>`, and runs the script there once the copy's HEAD matches. `CODUO_RELEASE_MAC=<path to release-mac>` runs another copy instead and says so in one line.
 
 ## 5. Delete what the skill now covers
 
@@ -67,29 +67,24 @@ Keep `build/` in `.gitignore`; the script writes `build/release` and `build/spm`
 
 ## 6. Rewrite the app's release doc
 
-Take Stickies' `docs/release.md` and change the app name, the repo and the secret paths. Setup per account is `infisical login`, `gh auth login`, and `brew install create-dmg xcodegen gh infisical`; nothing else.
+Take Stickies' `docs/release.md` and change the app name, the repo and the secret paths. Setup per account is `infisical login`, `gh auth login`, and `brew install create-dmg xcodegen gh infisical jq`; nothing else.
 
 ## 7. Verify, and paste the output
 
 1. Run the skill's test: `bash <skill>/scripts/release-mac.test.sh`. It ends `all guards hold`.
 2. Run the app's `defaultChecks` from `.afk-setup/config.yaml`.
-3. Commit and push the branch, then run `scripts/release-mac.sh --local --dry-run` from a clean tree with `CLAUDE_CONFIG_DIR=/nonexistent` so the shim takes the fetch path. It builds, notarizes and signs the feed, then stops with `--dry-run: nothing published`. It never creates a release.
+3. Commit and push the branch, then run `scripts/release-mac.sh --local --dry-run` from a clean tree. It builds, notarizes and signs the feed, then stops with `--dry-run: nothing published`. It never creates a release.
 
 ## 8. Opt into the cloud
 
 The repo must be under the `Coduo-Studio` org, where Depot and the Infisical OIDC identity are set up.
 
-1. Add `"cloud": { "asc_app_id": "<id>" }` to `release/mac.json`, or `"cloud": {}` for Depot only. An app with `build_settings` or `build_secrets` is Depot only whatever it says.
+1. Add `"cloud": {}` to `release/mac.json`.
 2. Copy `templates/release-mac.yml` to `.github/workflows/release-mac.yml`.
-3. With `asc_app_id`, copy `templates/ci_scripts/` to `ci_scripts/` at the repo root (beside the generated `.xcodeproj`), keeping both files executable.
 
 Then hand the owner these one-time steps; an agent cannot do them:
 
 1. Install Depot's GitHub app on the repo (Depot dashboard > GitHub > repository access).
-2. In Infisical, let the OIDC machine identity trust `Coduo-Studio/<repo>` (subject `repo:Coduo-Studio/<repo>:*`), and set the repo variable `INFISICAL_IDENTITY_ID` to that identity, or rely on the org variable.
-3. For Xcode Cloud: create the app's record in App Store Connect if it has none, and put its id in `cloud.asc_app_id`.
-4. For Xcode Cloud: open the app in Xcode (`xcodegen generate`, then the `.xcodeproj`), choose Integrate > Create Workflow, grant access to the repo, and accept the defaults. The script renames it `Release` and makes it archive only on its first run.
-5. For Xcode Cloud: in App Store Connect > Xcode Cloud > the workflow > Environment, add `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET` (secret) of an Infisical universal-auth identity that reads `prod` at the product path and `dev` at `/admin`.
-6. Once for the studio: store a fine-grained GitHub token with `contents: write` on the Mac app repos as `MAC_RELEASE_GITHUB_TOKEN` in Infisical `dev` `/admin`, through `secret-paste`. Only Xcode Cloud reads it; Depot uses the job's token.
+2. In Infisical, let the OIDC machine identity trust the repo's release tags only: subject `repo:Coduo-Studio/<repo>:ref:refs/tags/release-mac/depot/*`. A wider subject lets any branch's workflow read the signing secrets. Set the repo variable `INFISICAL_IDENTITY_ID` to that identity, or rely on the org variable.
 
-Check with `scripts/release-mac.sh --depot --dry-run`, then `scripts/release-mac.sh --dry-run`. Each ends `--dry-run: nothing published` after the cloud run.
+Check with `scripts/release-mac.sh --dry-run`. It ends `--dry-run: nothing published` after the Depot run.
