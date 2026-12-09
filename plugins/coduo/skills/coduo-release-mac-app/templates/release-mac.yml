@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: |
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install -q xcodegen create-dmg gh jq asc
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install -q xcodegen gh jq asc
           npm install -g @infisical/cli@0.45.8
       - env:
           INFISICAL_IDENTITY_ID: ${{ vars.INFISICAL_IDENTITY_ID }}

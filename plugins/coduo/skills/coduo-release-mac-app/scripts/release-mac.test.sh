@@ -106,7 +106,14 @@ cat >"$TMP/bin/asc" <<'STUB'
 #!/usr/bin/env bash
 echo "asc $*" >>"$TOOL_LOG"
 STUB
-printf '#!/usr/bin/env bash\necho "create-dmg $*" >>"$TOOL_LOG"\ntouch "${@: -2:1}"\n' >"$TMP/bin/create-dmg"
+cat >"$TMP/bin/python3" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2" = "-m venv" ] || exit 1
+mkdir -p "$3/bin"
+printf '#!/usr/bin/env bash\necho "pip $*" >>"$TOOL_LOG"\n' >"$3/bin/pip"
+printf '#!/usr/bin/env bash\necho "dmgbuild $*" >>"$TOOL_LOG"\ntouch "${@: -1}"\n' >"$3/bin/dmgbuild"
+chmod +x "$3/bin/pip" "$3/bin/dmgbuild"
+STUB
 printf '#!/usr/bin/env bash\nyes "0000 T _other_symbol" | head -n 100000\necho "${NM_SYMBOLS:-}"\n' >"$TMP/bin/nm"
 cat >"$TMP/bin/xcrun" <<'STUB'
 #!/usr/bin/env bash
@@ -156,6 +163,7 @@ exit 0
 STUB
 cat >"$TMP/bin/codesign" <<'STUB'
 #!/usr/bin/env bash
+echo "codesign $*" >>"$TOOL_LOG"
 for a in "$@"; do case "$a" in --extract-certificates=*) touch "${a#*=}0" ;; esac; done
 STUB
 cat >"$TMP/bin/openssl" <<'STUB'
@@ -290,7 +298,10 @@ logged "notarytool got the API key" 'xcrun notarytool submit .*/WalkieTalkie_1\.
 logged "the .p8 was private while notarytool read it" 'key file private: '
 grep -qx 'release-mac: notarytool: Accepted, submission stub-id' "$TMP/last-run.out" || fail "the run did not print notarytool's verdict"
 logged "the DMG was stapled" 'xcrun stapler staple .*_universal\.dmg'
-grep -q 'create-dmg .*--skip-jenkins' "$TOOL_LOG" && fail "a local run skipped the Finder layout of the DMG window"
+logged "the DMG is laid out by the shared template" "dmgbuild -s [^ ]+/dmg-layout\\.py -D app=[^ ]+/Walkie Talkie\\.app"
+logged "dmgbuild is pinned" 'pip install .*dmgbuild==[0-9.]+'
+logged "the DMG is signed by the pinned identity" "codesign --sign $G2 --timestamp .*_universal\\.dmg"
+grep -q 'create-dmg' "$TOOL_LOG" && fail "a local run still used create-dmg"
 logged "archive got the API key" 'xcodebuild archive -allowProvisioningUpdates -authenticationKeyPath [^ ]+ -authenticationKeyID STUBKEYID -authenticationKeyIssuerID stub-issuer'
 logged "archive signs with the pinned SHA-1" "xcodebuild archive .*CODE_SIGN_IDENTITY=$G2 CODE_SIGN_STYLE=Manual"
 logged "archive got the literal build settings" 'xcodebuild archive .*WALKIE_POSTHOG_HOST=https://eu.i.posthog.com'
@@ -379,7 +390,8 @@ CI=true DRY_ARGS=--ci INFISICAL_TOKEN=t GH_TOKEN=t GH_DRAFT=missing \
 logged "CI makes a throwaway keychain" 'security create-keychain -p [^ ]+ .*/coduo-ci\.keychain-db'
 logged "CI puts it first" 'security list-keychains -d user -s .*/coduo-ci\.keychain-db /Library/Keychains/Other\.keychain-db$'
 grep -q 'coduo-build' "$TOOL_LOG" && fail "CI touched the build keychain"
-logged "CI skips the Finder layout, which no CI Mac lets AppleScript drive" 'create-dmg .*--skip-jenkins'
+logged "CI lays out the DMG from the same template" "dmgbuild -s [^ ]+/dmg-layout\\.py -D app="
+grep -q 'create-dmg' "$TOOL_LOG" && fail "CI still used create-dmg"
 grep -qxF '::add-mask::phc_stub_secret//tail' "$TMP/last-run.out" || fail "CI did not mask a build secret before xcodebuild printed its xcconfig"
 grep -q 'xcodebuild ran with no tokens' "$TOOL_LOG" || fail "xcodebuild ran with INFISICAL_TOKEN or GH_TOKEN in its environment"
 no_secrets_left
@@ -429,6 +441,16 @@ git -C "$TMP/shim-home/.cache/coduo-release/$SKILL_SHA" -c user.name=t -c user.e
 shim_run "the shim refuses a cache at another commit" "is not at $SKILL_SHA"
 printf '#!/usr/bin/env bash\necho "override ran"\n' >"$TMP/override" && chmod +x "$TMP/override"
 CODUO_RELEASE_MAC="$TMP/override" shim_run "CODUO_RELEASE_MAC wins and says so in one line" "CODUO_RELEASE_MAC=$TMP/override overrides skill_ref" 2
+
+layout="$(/usr/bin/python3 -c '
+import sys
+s = {"defines": {"app": "/x/Walkie Talkie.app"}}
+exec(open(sys.argv[1]).read(), s)
+print(s["files"], s["symlinks"], s["icon_locations"], s["window_rect"], s["default_view"])
+' "$HERE/dmg-layout.py" 2>&1)"
+[ "$layout" = "['/x/Walkie Talkie.app'] {'Applications': '/Applications'} {'Walkie Talkie.app': (160, 170), 'Applications': (480, 170)} ((200, 120), (640, 400)) icon-view" ] \
+  && echo "ok   one layout for every app: app left, Applications right, fixed window" \
+  || fail "the DMG layout template is not the standard layout: $layout"
 
 if grep -rn "brew install" "$HERE/.." --exclude="$(basename "${BASH_SOURCE[0]}")" | grep -v '\bjq\b'; then
   fail "a brew install line lacks jq"

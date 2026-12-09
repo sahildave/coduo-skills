@@ -67,7 +67,7 @@ Keep `build/` in `.gitignore`; the script writes `build/release` and `build/spm`
 
 ## 6. Rewrite the app's release doc
 
-Take Stickies' `docs/release.md` and change the app name, the repo and the secret paths. Setup per account is `infisical login`, `gh auth login`, and `brew install create-dmg xcodegen gh infisical jq`; nothing else.
+Take Stickies' `docs/release.md` and change the app name, the repo and the secret paths. Setup per account is `infisical login`, `gh auth login`, and `brew install xcodegen gh infisical jq`; nothing else.
 
 ## 7. Verify, and paste the output
 
