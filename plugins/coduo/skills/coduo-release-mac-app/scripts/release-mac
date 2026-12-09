@@ -326,6 +326,7 @@ notarize() {
   status="$(jq -r '.status // empty' <<<"$result")"
   [ "$status" = Accepted ] \
     || die "notarytool answered '${status:-nothing}' for $1; read why with: xcrun notarytool log $(jq -r '.id // empty' <<<"$result") --key … --key-id … --issuer …"
+  say "notarytool: $status, submission $(jq -r '.id // empty' <<<"$result")"
 }
 
 find_generate_appcast() {
