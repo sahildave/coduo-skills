@@ -162,6 +162,7 @@ cat >"$TMP/bin/openssl" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
   rand) echo stub-keychain-pass ;;
+  pkcs12) [ "$(cat "$3")" = p12 ] && echo stub-cert ;;
   x509) echo "sha1 Fingerprint=$(sed 's/../&:/g; s/:$//' <<<"${STUB_SIGNER:-95383869AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA}")" ;;
 esac
 STUB
@@ -316,6 +317,21 @@ GH_DRAFT=missing STUB_PIN="$OLD" dry_run "a pin without the identity's prefix st
 GH_DRAFT=missing STUB_SIGNER="$OLD" dry_run "an app signed by another certificate stops" 1 "not signed by the identity with SHA-1 $G2"
 mkdir -p "$TMP/orphan/Library/Keychains" && touch "$TMP/orphan/Library/Keychains/coduo-build.keychain-db"
 GH_DRAFT=missing STUB_HOME="$TMP/orphan" dry_run "a build keychain without its pass file is left alone" 1 "left alone"
+keychain_run() {
+  local home out code
+  home="$(mktemp -d "$TMP/home.XXXX")"
+  mkdir -p "$home/Library/Keychains"
+  : >"$TOOL_LOG"
+  out="$(HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$HERE/build-keychain" DEVELOPER_ID_G2_P12_B64 DEVELOPER_ID_G2_P12_PASSWORD --env=prod 2>&1)"
+  code=$?
+  if [ "$code" = "$2" ] && grep -qF -- "$3" <<<"$out"; then echo "ok   $1 (exit $code)"; else fail "$1: wanted exit $2 and '$3', got exit $code: $out"; fi
+}
+STUB_HAS_ID=0 keychain_run "with no SHA-1, the .p12's own fingerprint picks the identity" 0 ""
+logged "with no SHA-1, a new account imports the .p12" 'security import .*/identity\.p12 -k .*/coduo-build\.keychain-db -P stub-pw'
+no_secrets_left
+keychain_run "with no SHA-1, an identity already there is not imported again" 0 ""
+grep -q 'security import' "$TOOL_LOG" && fail "an identity already in the build keychain was imported again"
+STUB_HAS_ID=0 STUB_SIGNER=22222222CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC keychain_run "with no SHA-1, a .p12 whose identity never shows up stops" 1 "holds no identity with SHA-1 22222222"
 GH_DRAFT=missing XCODEBUILD_FAIL=archive dry_run "a failing archive puts the Xcode accounts back" 65 ""
 GH_DRAFT=missing XCODEBUILD_FAIL=-exportArchive dry_run "a failing export puts the Xcode accounts back" 65 ""
 GH_DRAFT=false dry_run "dry run refuses a published release" 1 "already published"

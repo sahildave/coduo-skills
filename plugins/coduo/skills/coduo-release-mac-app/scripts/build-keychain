@@ -6,11 +6,15 @@ die() {
   exit 1
 }
 
-[ $# -ge 3 ] || die "usage: build-keychain <identity SHA-1> <p12 secret> <p12 password secret> <infisical run flags...>"
-SHA1="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
-P12_SECRET="$2"
-P12_PASSWORD_SECRET="$3"
-shift 3
+SHA1=""
+if [[ "${1:-}" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+  SHA1="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  shift
+fi
+[ $# -ge 2 ] || die "usage: build-keychain [<identity SHA-1>] <p12 secret> <p12 password secret> <infisical run flags...>"
+P12_SECRET="$1"
+P12_PASSWORD_SECRET="$2"
+shift 2
 INFISICAL_FLAGS=("$@")
 
 BUILD_KEYCHAIN="$HOME/Library/Keychains/coduo-build.keychain-db"
@@ -47,14 +51,34 @@ has_identity() {
   grep -qiF " $SHA1 " <<<"$identities"
 }
 
-import_identity() {
-  has_identity && return 0
+fetch_p12() {
   (umask 077 && secret "$P12_SECRET" >"$SECRETS/p12.b64" \
     && secret "$P12_PASSWORD_SECRET" | tr -d '\n' >"$SECRETS/p12.pw")
   if [ ! -s "$SECRETS/p12.b64" ] || [ ! -s "$SECRETS/p12.pw" ]; then
-    die "the build keychain has no identity $SHA1, and $P12_SECRET or $P12_PASSWORD_SECRET is missing from Infisical (${INFISICAL_FLAGS[*]})."
+    die "the build keychain has no identity ${SHA1:-from $P12_SECRET}, and $P12_SECRET or $P12_PASSWORD_SECRET is missing from Infisical (${INFISICAL_FLAGS[*]})."
   fi
   (umask 077 && base64 -d <"$SECRETS/p12.b64" >"$SECRETS/identity.p12")
+}
+
+p12_certificate() {
+  openssl pkcs12 -in "$SECRETS/identity.p12" -nokeys -clcerts -passin "file:$SECRETS/p12.pw" 2>/dev/null \
+    || openssl pkcs12 -in "$SECRETS/identity.p12" -legacy -nokeys -clcerts -passin "file:$SECRETS/p12.pw" 2>/dev/null
+}
+
+p12_sha1() {
+  local fingerprint
+  fingerprint="$(p12_certificate | openssl x509 -noout -fingerprint -sha1 2>/dev/null | sed -e 's/.*=//' -e 's/://g' || true)"
+  [ -n "$fingerprint" ] || die "$P12_SECRET holds no certificate that $P12_PASSWORD_SECRET opens."
+  printf '%s' "$fingerprint" | tr '[:lower:]' '[:upper:]'
+}
+
+import_identity() {
+  if [ -z "$SHA1" ]; then
+    fetch_p12
+    SHA1="$(p12_sha1)"
+  fi
+  has_identity && return 0
+  [ -s "$SECRETS/identity.p12" ] || fetch_p12
   security import "$SECRETS/identity.p12" -k "$BUILD_KEYCHAIN" -P "$(cat "$SECRETS/p12.pw")" \
     -T /usr/bin/codesign -T /usr/bin/security >/dev/null
   security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$(cat "$BUILD_KEYCHAIN_PASS")" "$BUILD_KEYCHAIN" >/dev/null
