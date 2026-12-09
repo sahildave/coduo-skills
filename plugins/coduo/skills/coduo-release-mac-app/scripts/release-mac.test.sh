@@ -288,6 +288,7 @@ GH_DRAFT=missing dry_run "dry run with no release finishes" 0 "nothing published
 logged "the build keychain locks itself after a while and on sleep" 'security set-keychain-settings -l -u -t [0-9]+ .*/coduo-build\.keychain-db'
 logged "notarytool got the API key" 'xcrun notarytool submit .*/WalkieTalkie_1\.2\.3_universal\.dmg --key [^ ]+ --key-id STUBKEYID --issuer stub-issuer --wait'
 logged "the .p8 was private while notarytool read it" 'key file private: '
+grep -qx 'release-mac: notarytool: Accepted, submission stub-id' "$TMP/last-run.out" || fail "the run did not print notarytool's verdict"
 logged "the DMG was stapled" 'xcrun stapler staple .*_universal\.dmg'
 grep -q 'create-dmg .*--skip-jenkins' "$TOOL_LOG" && fail "a local run skipped the Finder layout of the DMG window"
 logged "archive got the API key" 'xcodebuild archive -allowProvisioningUpdates -authenticationKeyPath [^ ]+ -authenticationKeyID STUBKEYID -authenticationKeyIssuerID stub-issuer'
