@@ -106,7 +106,7 @@ cat >"$TMP/bin/asc" <<'STUB'
 #!/usr/bin/env bash
 echo "asc $*" >>"$TOOL_LOG"
 STUB
-printf '#!/usr/bin/env bash\ntouch "${@: -2:1}"\n' >"$TMP/bin/create-dmg"
+printf '#!/usr/bin/env bash\necho "create-dmg $*" >>"$TOOL_LOG"\ntouch "${@: -2:1}"\n' >"$TMP/bin/create-dmg"
 printf '#!/usr/bin/env bash\nyes "0000 T _other_symbol" | head -n 100000\necho "${NM_SYMBOLS:-}"\n' >"$TMP/bin/nm"
 cat >"$TMP/bin/xcrun" <<'STUB'
 #!/usr/bin/env bash
@@ -289,6 +289,7 @@ logged "the build keychain locks itself after a while and on sleep" 'security se
 logged "notarytool got the API key" 'xcrun notarytool submit .*/WalkieTalkie_1\.2\.3_universal\.dmg --key [^ ]+ --key-id STUBKEYID --issuer stub-issuer --wait'
 logged "the .p8 was private while notarytool read it" 'key file private: '
 logged "the DMG was stapled" 'xcrun stapler staple .*_universal\.dmg'
+grep -q 'create-dmg .*--skip-jenkins' "$TOOL_LOG" && fail "a local run skipped the Finder layout of the DMG window"
 logged "archive got the API key" 'xcodebuild archive -allowProvisioningUpdates -authenticationKeyPath [^ ]+ -authenticationKeyID STUBKEYID -authenticationKeyIssuerID stub-issuer'
 logged "archive signs with the pinned SHA-1" "xcodebuild archive .*CODE_SIGN_IDENTITY=$G2 CODE_SIGN_STYLE=Manual"
 logged "archive got the literal build settings" 'xcodebuild archive .*WALKIE_POSTHOG_HOST=https://eu.i.posthog.com'
@@ -377,6 +378,7 @@ CI=true DRY_ARGS=--ci INFISICAL_TOKEN=t GH_TOKEN=t GH_DRAFT=missing \
 logged "CI makes a throwaway keychain" 'security create-keychain -p [^ ]+ .*/coduo-ci\.keychain-db'
 logged "CI puts it first" 'security list-keychains -d user -s .*/coduo-ci\.keychain-db /Library/Keychains/Other\.keychain-db$'
 grep -q 'coduo-build' "$TOOL_LOG" && fail "CI touched the build keychain"
+logged "CI skips the Finder layout, which no CI Mac lets AppleScript drive" 'create-dmg .*--skip-jenkins'
 grep -qxF '::add-mask::phc_stub_secret//tail' "$TMP/last-run.out" || fail "CI did not mask a build secret before xcodebuild printed its xcconfig"
 grep -q 'xcodebuild ran with no tokens' "$TOOL_LOG" || fail "xcodebuild ran with INFISICAL_TOKEN or GH_TOKEN in its environment"
 no_secrets_left
