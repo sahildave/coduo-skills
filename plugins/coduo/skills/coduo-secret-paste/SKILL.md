@@ -46,7 +46,8 @@ again with `--env prod`, only when the owner asks for prod. Never start with pro
 `hooks/block-secret-print.py` is a PreToolUse hook on Bash. It refuses a bare
 `infisical secrets`, `infisical export` to stdout or a pipe, a `secrets get` that is neither
 captured in `$(…)`, piped nor redirected, `infisical run -- env`, an `echo` of an injected
-variable or of a captured value, and a bare `env`, `printenv` or `set`. Each refusal names what to run instead.
+variable or of a captured value, a bare `env`, `printenv` or `set`, and `cat`, `head`, `tail` or a
+plain `grep` on a `.env` file (`.env.example` is fine). Each refusal names what to run instead.
 
 The `coduo` plugin registers it in `hooks/hooks.json` with `"onFailure": "block"`, so a crash
 refuses the call. A machine that runs this skill from the store instead (the plugin disabled)

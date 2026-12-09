@@ -2,6 +2,7 @@
 import json
 import pathlib
 import re
+import shlex
 import sys
 
 SECRET_NAMES = pathlib.Path(__file__).resolve().parent.parent / "scripts" / "secret-names"
@@ -33,6 +34,10 @@ SINGLE_QUOTED = re.compile(r"'[^']*'")
 PRINT_STATEMENT = re.compile(STATEMENT_START + r"(?:echo|printf)\b" + STATEMENT_REST)
 UNPIPED_CAPTURE = re.compile(r"(?:\$\(|`)\s*" + WRAPPERS + r"(?:\S*/)?infisical\s+([^)`|]*)[)`]")
 VALUE_SUBCOMMANDS = {"list", "get", "export"}
+FILE_READERS = r"(cat|head|tail|less|more|bat|grep|rg)\b"
+ENV_FILE_READ = re.compile(STATEMENT_START + FILE_READERS + STATEMENT_REST)
+ENV_FILE = re.compile(r"(?:\S*/)?\.env(?:\.(?!example|sample|template|schema)[\w.-]+)?")
+PRINTS_NO_MATCHED_LINE = re.compile(r"\s-[A-Za-z]*[qcl]\b|\s--(?:quiet|count|files-with-matches)\b")
 
 
 def refuse(what, instead):
@@ -134,6 +139,29 @@ def check_env_dump(masked_rest, captured):
     )
 
 
+def shell_words(text):
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def check_env_file_read(reader, rest, masked_rest, captured):
+    arguments, pipe, after_pipe = masked_rest.partition("|")
+    names_a_secret_file = any(ENV_FILE.fullmatch(word) for word in shell_words(rest[: len(arguments)]))
+    if not names_a_secret_file or captured or STDOUT_TO_FILE.search(masked_rest):
+        return
+    if NAMES_ONLY_PIPE.match(pipe + after_pipe):
+        return
+    if reader in {"grep", "rg"} and PRINTS_NO_MATCHED_LINE.search(arguments):
+        return
+    refuse(
+        "this prints the values in a .env file.",
+        "For names: cut -d= -f1 .env\nTo check one key is set: grep -q '^KEY=' .env && echo set\n"
+        "To use a value, capture it: X=$(grep '^KEY=' .env | cut -d= -f2-)",
+    )
+
+
 def check_printed_capture(statement):
     for capture in UNPIPED_CAPTURE.finditer(statement):
         outside = statement[: capture.start()] + statement[capture.end() :]
@@ -155,6 +183,9 @@ def main():
     for match in INFISICAL.finditer(masked):
         start, end = match.span(1)
         check_infisical(command[start:end], masked[start:end], is_captured(masked, start, masked[start:end]))
+    for match in ENV_FILE_READ.finditer(masked):
+        start, end = match.span(2)
+        check_env_file_read(match.group(1), command[start:end], masked[start:end], is_captured(masked, start, masked[start:end]))
     for match in ENV_DUMP.finditer(masked):
         start, end = match.span(1)
         check_env_dump(masked[start:end], is_captured(masked, start, masked[start:end]))
