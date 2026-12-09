@@ -520,7 +520,9 @@ main() {
   mkdir -p "$dmg_dir" "$stage"
   cp -R "$app" "$stage/"
   dmg="$dmg_dir/${DMG_BASE}_${version}_universal.dmg"
-  create-dmg --volname "$NAME" --app-drop-link 400 120 --icon "$NAME.app" 160 120 \
+  local finder_layout=()
+  [ "$RUN_PATH" != ci ] || finder_layout=(--skip-jenkins)
+  create-dmg --volname "$NAME" --app-drop-link 400 120 --icon "$NAME.app" 160 120 ${finder_layout[@]+"${finder_layout[@]}"} \
     --codesign "$SIGNING_SHA1" "$dmg_dir/$DMG_BASE.dmg" "$stage"
   mv "$dmg_dir/$DMG_BASE.dmg" "$dmg"
   notarize "$dmg"
