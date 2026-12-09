@@ -60,8 +60,8 @@ load_config() {
 }
 
 make_dmg() {
-  local app="$1" dmg="$2" venv="$HOME/.cache/coduo-release/dmgbuild-$DMGBUILD_VERSION" icon_file
-  if [ ! -x "$venv/bin/dmgbuild" ]; then
+  local app="$1" dmg="$2" venv="$HOME/.cache/coduo-release/dmgbuild-$DMGBUILD_VERSION-$DS_STORE_VERSION-$MAC_ALIAS_VERSION" icon_file
+  if ! "$venv/bin/python" -c 'import dmgbuild' 2>/dev/null; then
     rm -rf "$venv"
     python3 -m venv "$venv" && "$venv/bin/pip" install -q --disable-pip-version-check \
       "dmgbuild==$DMGBUILD_VERSION" "ds_store==$DS_STORE_VERSION" "mac_alias==$MAC_ALIAS_VERSION" \
