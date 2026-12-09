@@ -111,7 +111,10 @@ Close an issue only if the PR actually delivers it. A child whose lane failed
 or stayed gated, or a criterion the closeout marked unmet, stays open with a
 one-line comment saying what is left. GitHub closes every issue in
 `closingIssuesReferences` at merge even when the PR body says it ships only
-part: reopen any it closed that the PR did not deliver, with that comment.
+part. Do not reopen such an issue yourself and do not leave it closed in
+silence: list each one in the report with what the PR did not deliver, and ask
+the owner whether to reopen it. In an unattended run, put the list in the run's
+report as an owner decision.
 
 This step files nothing new. Follow-ups were ticketed at closeout under
 `coduo-implement` rule 5 (stubs, and product work too big for the PR). List
