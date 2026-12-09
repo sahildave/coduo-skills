@@ -9,6 +9,9 @@ STALE_LOCK_SECONDS=10
 XCCONFIG_COMMENT_START=//
 XCCONFIG_LITERAL_SLASHES='/$()/'
 DEPOT_WORKFLOW=release-mac
+DMGBUILD_VERSION=1.6.5
+DS_STORE_VERSION=1.3.1
+MAC_ALIAS_VERSION=2.2.2
 
 die() {
   printf 'release-mac: %s\n' "$*" >&2
@@ -54,6 +57,22 @@ load_config() {
   DMG_BASE="${NAME// /}"
   PROJECT="$ROOT/$SCHEME.xcodeproj"
   WORK="$ROOT/build/release"
+}
+
+make_dmg() {
+  local app="$1" dmg="$2" venv="$HOME/.cache/coduo-release/dmgbuild-$DMGBUILD_VERSION" icon_file
+  if [ ! -x "$venv/bin/dmgbuild" ]; then
+    rm -rf "$venv"
+    python3 -m venv "$venv" && "$venv/bin/pip" install -q --disable-pip-version-check \
+      "dmgbuild==$DMGBUILD_VERSION" "ds_store==$DS_STORE_VERSION" "mac_alias==$MAC_ALIAS_VERSION" \
+      || { rm -rf "$venv"; die "could not install dmgbuild $DMGBUILD_VERSION into $venv."; }
+  fi
+  local defines=(-D "app=$app")
+  icon_file="$(plist_value "$app/Contents/Info.plist" CFBundleIconFile)"
+  icon_file="$app/Contents/Resources/${icon_file%.icns}.icns"
+  [ ! -f "$icon_file" ] || defines+=(-D "icon=$icon_file")
+  "$venv/bin/dmgbuild" -s "$SKILL_SCRIPTS/dmg-layout.py" "${defines[@]}" "$NAME" "$dmg" || die "dmgbuild could not make $dmg."
+  codesign --sign "$SIGNING_SHA1" --timestamp "$dmg" || die "codesign could not sign $dmg."
 }
 
 product_secret() {
@@ -424,7 +443,7 @@ main() {
   load_config
 
   local tool
-  for tool in xcodegen xcodebuild xcrun create-dmg gh infisical security openssl codesign /usr/libexec/PlistBuddy; do
+  for tool in xcodegen xcodebuild xcrun python3 gh infisical security openssl codesign /usr/libexec/PlistBuddy; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed."
   done
   [ -z "$FORBIDDEN_SYMBOLS" ] || command -v nm >/dev/null 2>&1 || die "nm is not installed."
@@ -516,15 +535,10 @@ main() {
   draft_exists "v$version" || true
 
   step "3. DMG: sign, notarize, staple"
-  local dmg_dir="$WORK/dmg" stage="$WORK/stage" dmg gatekeeper
-  mkdir -p "$dmg_dir" "$stage"
-  cp -R "$app" "$stage/"
+  local dmg_dir="$WORK/dmg" dmg gatekeeper
+  mkdir -p "$dmg_dir"
   dmg="$dmg_dir/${DMG_BASE}_${version}_universal.dmg"
-  local finder_layout=()
-  [ "$RUN_PATH" != ci ] || finder_layout=(--skip-jenkins)
-  create-dmg --volname "$NAME" --app-drop-link 400 120 --icon "$NAME.app" 160 120 ${finder_layout[@]+"${finder_layout[@]}"} \
-    --codesign "$SIGNING_SHA1" "$dmg_dir/$DMG_BASE.dmg" "$stage"
-  mv "$dmg_dir/$DMG_BASE.dmg" "$dmg"
+  make_dmg "$app" "$dmg"
   notarize "$dmg"
   xcrun stapler staple "$dmg" || die "stapler could not staple $dmg."
   xcrun stapler validate "$dmg" >/dev/null || die "the DMG has no valid staple."
