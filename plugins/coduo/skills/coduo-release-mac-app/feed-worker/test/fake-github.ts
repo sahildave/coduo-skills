@@ -3,6 +3,7 @@ export interface FakeRelease {
   draft?: boolean
   prerelease?: boolean
   withSig?: boolean
+  sig?: string
 }
 
 export const TOKEN = "release-token"
@@ -12,7 +13,7 @@ const sigId = (index: number) => 101 + index * 2
 
 export const signedUrl = (tag: string) => `https://objects.githubusercontent.com/signed/App_${tag}.dmg`
 
-export function fakeGitHub(repository: string, releases: FakeRelease[]) {
+export function fakeGitHub(repository: string, releases: FakeRelease[], { listStatus = 200 } = {}) {
   const calls: string[] = []
   const body = (r: FakeRelease, index: number) => ({
     tag_name: r.tag,
@@ -31,7 +32,7 @@ export function fakeGitHub(repository: string, releases: FakeRelease[]) {
     if (auth !== `Bearer ${TOKEN}`) return new Response(null, { status: 401 })
     const base = `/repos/${repository}`
     if (url.pathname === `${base}/releases`) {
-      return Response.json(releases.map(body))
+      return listStatus === 200 ? Response.json(releases.map(body)) : new Response(null, { status: listStatus })
     }
     if (url.pathname === `${base}/releases/latest`) {
       const index = releases.findIndex((r) => !r.draft && !r.prerelease)
@@ -48,7 +49,7 @@ export function fakeGitHub(repository: string, releases: FakeRelease[]) {
       return new Response(null, { status: 302, headers: { location: signedUrl(releases[index].tag) } })
     }
     if (releases[index] && asset === sigId(index)) {
-      return new Response(`sparkle:edSignature="sig-${releases[index].tag}" length="12345"\n`)
+      return new Response(releases[index].sig ?? `sparkle:edSignature="sig-${releases[index].tag}" length="12345"\n`)
     }
     return new Response(null, { status: 404 })
   }) as typeof fetch

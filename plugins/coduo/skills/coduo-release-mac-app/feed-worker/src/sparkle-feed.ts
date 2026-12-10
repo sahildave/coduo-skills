@@ -239,11 +239,19 @@ function newestBeta(recent: Release[], latest: Release | null): Release | null {
   return betas[0] ?? null
 }
 
+function withoutBeta(error: unknown): null {
+  console.error("appcast: serving without the beta item:", error)
+  return null
+}
+
 export async function handleAppcast(
   releases: ReleaseReader,
   enclosureUrl: (version: string) => string,
 ): Promise<Response> {
-  const [latest, recent] = await Promise.all([releases.readLatestRelease(), releases.readRecentReleases()])
+  const [latest, recent] = await Promise.all([
+    releases.readLatestRelease(),
+    releases.readRecentReleases().catch(withoutBeta),
+  ])
   const published = isPublished(latest) ? latest : null
 
   let items = ""
@@ -252,7 +260,7 @@ export async function handleAppcast(
     if (item === null) return notFound()
     items += item
   }
-  const beta = newestBeta(recent, published)
-  if (beta) items += (await appcastItem(releases, beta, enclosureUrl, "beta")) ?? ""
+  const beta = recent && newestBeta(recent, published)
+  if (beta) items += (await appcastItem(releases, beta, enclosureUrl, "beta").catch(withoutBeta)) ?? ""
   return appcast(items)
 }

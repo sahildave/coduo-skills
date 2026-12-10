@@ -8,8 +8,8 @@ const SOURCE: ReleaseSource = { tokenEnv: "TOKEN", repositoryEnv: "REPOSITORY", 
 const ENV = { TOKEN, REPOSITORY }
 const enclosure = (v: string) => `https://www.coduo.co/demo/download/update/${v}`
 
-async function appcastFor(releases: FakeRelease[]) {
-  const { fetchFn, calls } = fakeGitHub(REPOSITORY, releases)
+async function appcastFor(releases: FakeRelease[], options?: { listStatus: number }) {
+  const { fetchFn, calls } = fakeGitHub(REPOSITORY, releases, options)
   const response = await withReader((r) => handleAppcast(r, enclosure), ENV, SOURCE, fetchFn)
   return { response, text: await response.text(), calls }
 }
@@ -55,9 +55,11 @@ describe("appcast", () => {
     expect(beta).toContain(`url="${enclosure("1.10.0")}"`)
   })
 
-  it("leaves out a prerelease at or below the latest release", async () => {
-    const { text } = await appcastFor([{ tag: "v1.2.0" }, { tag: "v1.2.0-beta", prerelease: true }, { tag: "v1.1.0", prerelease: true }])
+  it("leaves out a prerelease below the latest release", async () => {
+    const { response, text } = await appcastFor([{ tag: "v1.2.0" }, { tag: "v1.2.0-beta", prerelease: true }])
+    expect(response.status).toBe(200)
     expect(items(text)).toHaveLength(1)
+    expect(items(text)[0]).toContain("<sparkle:version>1.2.0</sparkle:version>")
     expect(text).not.toContain("sparkle:channel")
   })
 
@@ -77,6 +79,21 @@ describe("appcast", () => {
     const { response, text } = await appcastFor([{ tag: "v1.3.0", prerelease: true, withSig: false }, { tag: "v1.2.0" }])
     expect(response.status).toBe(200)
     expect(items(text)).toHaveLength(1)
+  })
+
+  it("serves the stable item alone when the release list cannot be read", async () => {
+    const { response, text } = await appcastFor([{ tag: "v1.3.0", prerelease: true }, { tag: "v1.2.0" }], { listStatus: 500 })
+    expect(response.status).toBe(200)
+    expect(items(text)).toHaveLength(1)
+    expect(items(text)[0]).toContain("<sparkle:version>1.2.0</sparkle:version>")
+  })
+
+  it("serves the stable item alone when the prerelease signature is malformed", async () => {
+    const { response, text } = await appcastFor([{ tag: "v1.3.0", prerelease: true, sig: "not a signature" }, { tag: "v1.2.0" }])
+    expect(response.status).toBe(200)
+    expect(items(text)).toHaveLength(1)
+    expect(items(text)[0]).toContain("<sparkle:version>1.2.0</sparkle:version>")
+    expect(text).not.toContain("sparkle:channel")
   })
 })
 
