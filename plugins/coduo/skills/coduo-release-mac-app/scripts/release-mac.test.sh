@@ -157,6 +157,7 @@ case "\$1" in
     fi ;;
   import) [ "\$(cat "\$2")" = p12 ] && touch "\$HOME/imported" ;;
   create-keychain) touch "\${@: -1}" ;;
+  unlock-keychain) [ "\${STUB_UNLOCK_FAILS:-0}" = 1 ] && [ -s "\${@: -1}" ] && exit 51 ;;
   list-keychains) [ "\$*" = "list-keychains -d user" ] && echo '    "/Library/Keychains/Other.keychain-db"' ;;
 esac
 exit 0
@@ -293,7 +294,7 @@ else
 fi
 
 GH_DRAFT=missing dry_run "dry run with no release finishes" 0 "nothing published"
-logged "the build keychain locks itself after a while and on sleep" 'security set-keychain-settings -l -u -t [0-9]+ .*/coduo-build\.keychain-db'
+logged "the build keychain never locks on its own" 'security set-keychain-settings [^ ]*/coduo-build\.keychain-db$'
 logged "notarytool got the API key" 'xcrun notarytool submit .*/WalkieTalkie_1\.2\.3_universal\.dmg --key [^ ]+ --key-id STUBKEYID --issuer stub-issuer --wait'
 logged "the .p8 was private while notarytool read it" 'key file private: '
 grep -qx 'release-mac: notarytool: Accepted, submission stub-id' "$TMP/last-run.out" || fail "the run did not print notarytool's verdict"
@@ -332,7 +333,7 @@ mkdir -p "$TMP/orphan/Library/Keychains" && touch "$TMP/orphan/Library/Keychains
 GH_DRAFT=missing STUB_HOME="$TMP/orphan" dry_run "a build keychain without its pass file is left alone" 1 "left alone"
 keychain_run() {
   local home out code
-  home="$(mktemp -d "$TMP/home.XXXX")"
+  home="${STUB_HOME:-$(mktemp -d "$TMP/home.XXXX")}"
   mkdir -p "$home/Library/Keychains"
   : >"$TOOL_LOG"
   out="$(HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$HERE/build-keychain" DEVELOPER_ID_G2_P12_B64 DEVELOPER_ID_G2_P12_PASSWORD --env=prod 2>&1)"
@@ -344,6 +345,20 @@ logged "with no SHA-1, a new account imports the .p12" 'security import .*/ident
 no_secrets_left
 keychain_run "with no SHA-1, an identity already there is not imported again" 0 ""
 grep -q 'security import' "$TOOL_LOG" && fail "an identity already in the build keychain was imported again"
+STALE="$TMP/stale" && mkdir -p "$STALE/Library/Keychains"
+echo old-keychain >"$STALE/Library/Keychains/coduo-build.keychain-db"
+echo old-pass >"$STALE/Library/Keychains/coduo-build.pass"
+STUB_HOME="$STALE" STUB_HAS_ID=0 STUB_UNLOCK_FAILS=1 keychain_run "a build keychain its .pass no longer opens is set aside and rebuilt" 0 "set aside"
+[ "$(cat "$STALE"/Library/Keychains/coduo-build.keychain-db.bak-* 2>/dev/null)" = old-keychain ] || fail "the old build keychain was not kept as a .bak"
+[ "$(cat "$STALE"/Library/Keychains/coduo-build.pass.bak-* 2>/dev/null)" = old-pass ] || fail "the old .pass was not kept as a .bak"
+logged "the stale build keychain is replaced by a new one" 'security create-keychain -p [^ ]+ .*/coduo-build\.keychain-db'
+[ "$(cat "$STALE/Library/Keychains/coduo-build.pass" 2>/dev/null)" = stub-keychain-pass ] || fail "the new build keychain has no fresh .pass"
+logged "the new build keychain gets the identity" 'security import .*/identity\.p12 -k .*/coduo-build\.keychain-db -P stub-pw'
+grep -q 'security delete-keychain' "$TOOL_LOG" && fail "build-keychain deleted a keychain"
+AGENT="$STALE/Library/LaunchAgents/co.coduo.unlock-build-keychain.plist"
+grep -q 'unlock-keychain' "$AGENT" 2>/dev/null || fail "no login agent unlocks the build keychain"
+grep -q 'stub-keychain-pass' "$AGENT" 2>/dev/null && fail "the login agent holds the keychain password"
+ls "$STALE/Library/Keychains" | grep -q '^\.coduo-build' && fail "a temp pass file was left behind"
 STUB_HAS_ID=0 STUB_SIGNER=22222222CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC keychain_run "with no SHA-1, a .p12 whose identity never shows up stops" 1 "holds no identity with SHA-1 22222222"
 GH_DRAFT=missing XCODEBUILD_FAIL=archive dry_run "a failing archive puts the Xcode accounts back" 65 ""
 GH_DRAFT=missing XCODEBUILD_FAIL=-exportArchive dry_run "a failing export puts the Xcode accounts back" 65 ""

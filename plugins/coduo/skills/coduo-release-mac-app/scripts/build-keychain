@@ -20,21 +20,69 @@ INFISICAL_FLAGS=("$@")
 BUILD_KEYCHAIN="$HOME/Library/Keychains/coduo-build.keychain-db"
 BUILD_KEYCHAIN_PASS="$HOME/Library/Keychains/coduo-build.pass"
 LOGIN_KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
-LOCK_AFTER_SECONDS=3600
+UNLOCK_AGENT="$HOME/Library/LaunchAgents/co.coduo.unlock-build-keychain.plist"
 SECRETS="$(mktemp -d)"
 trap 'rm -rf "$SECRETS"' EXIT
+
+create_build_keychain() {
+  local pass_file
+  pass_file="$(mktemp "$HOME/Library/Keychains/.coduo-build.pass.XXXXXX")"
+  if ! (umask 077 && openssl rand -base64 24 | tr -d '\n' >"$pass_file") \
+    || ! security create-keychain -p "$(cat "$pass_file")" "$BUILD_KEYCHAIN"; then
+    rm -f "$pass_file"
+    die "could not create $BUILD_KEYCHAIN."
+  fi
+  mv "$pass_file" "$BUILD_KEYCHAIN_PASS"
+}
+
+set_aside_build_keychain() {
+  local stamp
+  stamp="$(date +%Y%m%d%H%M%S)"
+  mv "$BUILD_KEYCHAIN" "$BUILD_KEYCHAIN.bak-$stamp"
+  mv "$BUILD_KEYCHAIN_PASS" "$BUILD_KEYCHAIN_PASS.bak-$stamp"
+  printf 'build-keychain: %s no longer opens with %s; both set aside as .bak-%s and a new build keychain made.\n' \
+    "$BUILD_KEYCHAIN" "$BUILD_KEYCHAIN_PASS" "$stamp" >&2
+}
+
+unlock_build_keychain() { security unlock-keychain -p "$(cat "$BUILD_KEYCHAIN_PASS")" "$BUILD_KEYCHAIN"; }
+
+write_unlock_agent() {
+  local plist
+  plist="$(cat <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>co.coduo.unlock-build-keychain</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>security unlock-keychain -p "\$(cat "\$HOME/Library/Keychains/coduo-build.pass")" "\$HOME/Library/Keychains/coduo-build.keychain-db"</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+)"
+  [ "$(cat "$UNLOCK_AGENT" 2>/dev/null)" = "$plist" ] && return 0
+  mkdir -p "$(dirname "$UNLOCK_AGENT")"
+  printf '%s\n' "$plist" >"$UNLOCK_AGENT"
+}
 
 open_build_keychain() {
   if [ -f "$BUILD_KEYCHAIN" ] && [ ! -f "$BUILD_KEYCHAIN_PASS" ]; then
     die "$BUILD_KEYCHAIN exists without $BUILD_KEYCHAIN_PASS; it holds other projects' certificates, so it is left alone."
   fi
-  if [ ! -f "$BUILD_KEYCHAIN" ]; then
-    (umask 077 && openssl rand -base64 24 | tr -d '\n' >"$BUILD_KEYCHAIN_PASS")
-    security create-keychain -p "$(cat "$BUILD_KEYCHAIN_PASS")" "$BUILD_KEYCHAIN"
+  if [ -f "$BUILD_KEYCHAIN" ] && ! unlock_build_keychain 2>/dev/null; then
+    set_aside_build_keychain
   fi
-  security unlock-keychain -p "$(cat "$BUILD_KEYCHAIN_PASS")" "$BUILD_KEYCHAIN" \
-    || die "could not unlock $BUILD_KEYCHAIN with $BUILD_KEYCHAIN_PASS."
-  security set-keychain-settings -l -u -t "$LOCK_AFTER_SECONDS" "$BUILD_KEYCHAIN"
+  [ -f "$BUILD_KEYCHAIN" ] || create_build_keychain
+  unlock_build_keychain || die "could not unlock $BUILD_KEYCHAIN with $BUILD_KEYCHAIN_PASS."
+  security set-keychain-settings "$BUILD_KEYCHAIN"
+  write_unlock_agent
   local others=() keychain
   while IFS= read -r keychain; do
     keychain="$(printf '%s' "$keychain" | sed -e 's/^ *"//' -e 's/"$//')"
