@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "coduo-mac-feeds",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "www.coduo.co/calendar/appcast.xml", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/calendar/download/update/*", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/email/appcast.xml", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/email/download/update/*", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/todo/appcast.xml", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/todo/download/update/*", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/habit/appcast.xml", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/habit/download/update/*", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/foldir/appcast.xml", "zone_name": "coduo.co" },
+    { "pattern": "www.coduo.co/foldir/download/update/*", "zone_name": "coduo.co" }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "coduo-mac-feeds",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsc && vitest run",
+    "deploy": "npx wrangler@latest deploy"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "^4.0.0"
+  }
+}
