@@ -43,9 +43,15 @@ if [ "$1 $2" = "release view" ]; then
   echo "$GH_DRAFT $GH_TARGET"
 fi
 [ "$1 $2" = "release list" ] && echo v0.9.0
-if [ "$1" = api ]; then
-  printf '%s\n' "## What's Changed" '### Improved' '* Faster switching by @a in https://github.com/o/r/pull/1' '' '**Full Changelog**: https://x'
-fi
+case "$1 $2" in
+  "api "*/generate-notes)
+    printf '%s\n' "## What's Changed" '### Improved' '* Faster switching by @a in https://github.com/o/r/pull/1' '' '**Full Changelog**: https://x' ;;
+  "api "*/git/ref/tags/*)
+    [ "${GH_TAG_SHA:-}" = error ] && { echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; }
+    [ -n "${GH_TAG_SHA:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    [ "${GH_TAG_TYPE:-commit}" = tag ] && echo "tag tagobject" || echo "commit $GH_TAG_SHA" ;;
+  "api "*/git/tags/tagobject) echo "$GH_TAG_SHA" ;;
+esac
 exit 0
 STUB
 chmod +x "$TMP/bin/gh"
@@ -63,18 +69,18 @@ rm "$TMP/work/dirty.txt"
 git -C "$TMP/work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m unpushed
 check "unpushed HEAD is refused" die require_clean_pushed_tree
 
-git -C "$TMP/work" tag v1.0.0
-git -C "$TMP/work" -c user.name=t -c user.email=t@t tag -a v1.0.1 -m annotated
-git -C "$TMP/work" push -q origin v1.0.0 v1.0.1
-check "tag at HEAD passes" pass require_tag_at_head v1.0.0
-check "annotated tag at HEAD passes" pass require_tag_at_head v1.0.1
+HEAD_SHA="$(git -C "$TMP/work" rev-parse HEAD)"
+: >"$GH_LOG"
+GH_TAG_SHA="$HEAD_SHA" check "tag at HEAD passes" pass require_tag_at_head v1.0.0
+grep -q '^gh api repos/o/app/git/ref/tags/v1.0.0 ' "$GH_LOG" || fail "the tag check did not ask \$REPO on GitHub"
+GH_TAG_SHA="$HEAD_SHA" GH_TAG_TYPE=tag check "annotated tag at HEAD passes" pass require_tag_at_head v1.0.1
 check "absent tag passes" pass require_tag_at_head v9.9.9
-git -C "$TMP/work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
-check "tag on another commit is refused" die require_tag_at_head v1.0.0
-git -C "$TMP/work" tag v2.0.0
-git -C "$TMP/origin.git" tag v2.0.0 v1.0.0
-git -C "$TMP/work" fetch origin --quiet
-check "tag moved on origin is refused" die require_tag_at_head v2.0.0
+GH_TAG_SHA=0000000 check "tag on another commit is refused" die require_tag_at_head v1.0.0
+GH_TAG_SHA=0000000 GH_TAG_TYPE=tag check "annotated tag on another commit is refused" die require_tag_at_head v1.0.1
+GH_TAG_SHA=error check "a GitHub error on the tag check stops" die require_tag_at_head v1.0.0
+: >"$GH_LOG"
+GH_TAG_SHA="$HEAD_SHA" check "a prefixed tag is checked by its full name" pass require_tag_at_head walkie/v1.0.0
+grep -q '^gh api repos/o/app/git/ref/tags/walkie/v1.0.0 ' "$GH_LOG" || fail "the prefixed tag was not checked by its full name"
 
 GH_TARGET="$(git -C "$TMP/work" rev-parse HEAD)"
 export GH_TARGET
@@ -99,6 +105,12 @@ grep -q 'release upload\|release create' "$GH_LOG" && fail "another commit's dra
 : >"$GH_LOG"
 GH_DRAFT=error check "gh failure stops" die publish_draft v1.0.0 a.dmg a.sig
 grep -q 'release upload\|release create' "$GH_LOG" && fail "gh failure went on to write a release"
+: >"$GH_LOG"
+GH_DRAFT=missing TAG_PREFIX=walkie check "a prefixed draft is titled by its version" pass publish_draft walkie/v1.0.0 a.dmg a.sig
+grep -q 'release create walkie/v1.0.0 .*--title App 1.0.0 ' "$GH_LOG" || fail "the prefixed draft is not titled App 1.0.0: $(grep 'release create' "$GH_LOG")"
+grep -q -- '--notes-start-tag' "$GH_LOG" && fail "a prefixed draft started its notes at another app's tag"
+check "tag_for without a prefix is v<version>" pass eval '[ "$(tag_for 1.2.3)" = v1.2.3 ]'
+TAG_PREFIX=walkie check "tag_for with a prefix is <prefix>/v<version>" pass eval '[ "$(tag_for 1.2.3)" = walkie/v1.2.3 ]'
 
 export TOOL_LOG="$TMP/tools.log"
 printf '#!/usr/bin/env bash\n' >"$TMP/bin/xcodegen"
@@ -270,7 +282,7 @@ dry_run() {
   : >"$GH_LOG"
   : >"$TOOL_LOG"
   printf '%s' "$XCODE_ACCOUNTS" >"$DEFAULTS_STORE"
-  out="$(cd "$TMP/rel" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} --dry-run 2>&1)"
+  out="$(cd "${DRY_DIR:-$TMP/rel}" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} --dry-run 2>&1)"
   code=$?
   printf '%s\n' "$out" >"$TMP/last-run.out"
   if [ "$code" = "$2" ] && grep -qF -- "$3" <<<"$out"; then
@@ -368,10 +380,21 @@ GH_DRAFT=missing ASSETS="Name: DemoPreview" dry_run "a DemoPreview asset stops t
 GH_DRAFT=missing NOTARY_STATUS=Invalid dry_run "a notary verdict other than Accepted stops" 1 "notarytool answered 'Invalid'"
 GH_DRAFT=missing SPCTL=sigpipe dry_run "spctl hitting a closed pipe is no false stop" 0 "nothing published"
 GH_DRAFT=missing SPCTL=rejected dry_run "Gatekeeper rejection still stops" 1 "Gatekeeper"
-git -C "$TMP/rel" tag v1.2.3 "$(git -C "$TMP/rel" -c user.name=t -c user.email=t@t commit-tree "HEAD^{tree}" -m other)" && git -C "$TMP/rel" push -q origin v1.2.3 2>/dev/null
-GH_DRAFT=missing dry_run "a version already tagged elsewhere stops" 1 "exists on another commit"
+GH_TAG_SHA=0000000 GH_DRAFT=missing dry_run "a version already tagged elsewhere stops" 1 "exists on another commit"
 grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "the tag check ran only after the archive"
-git -C "$TMP/rel" push -q origin --delete v1.2.3 2>/dev/null && git -C "$TMP/rel" tag -d v1.2.3 >/dev/null
+
+git init -q --bare "$TMP/mono-origin.git"
+git clone -q "$TMP/mono-origin.git" "$TMP/mono" 2>/dev/null
+mkdir -p "$TMP/mono/apps/walkie"
+cp -R "$TMP/rel/Info.plist" "$TMP/rel/release" "$TMP/rel/.gitignore" "$TMP/mono/apps/walkie/"
+jq '.tag_prefix = "walkie"' "$TMP/rel/release/mac.json" >"$TMP/mono/apps/walkie/release/mac.json"
+git -C "$TMP/mono" add -A
+git -C "$TMP/mono" -c user.name=t -c user.email=t@t commit -q -m mono
+git -C "$TMP/mono" push -q origin HEAD 2>/dev/null
+DRY_DIR="$TMP/mono/apps/walkie" GH_DRAFT=missing dry_run "a monorepo app folder releases from its own folder" 0 "nothing published"
+logged "the monorepo app's project is generated in its own folder" "xcodebuild .*-project $TMP/mono/apps/walkie/WalkieTalkie\\.xcodeproj"
+grep -q '^gh api repos/o/walkie-talkie/git/ref/tags/walkie/v1\.2\.3 ' "$GH_LOG" || fail "the monorepo app's tag is not walkie/v1.2.3"
+grep -q '^gh release view walkie/v1\.2\.3 ' "$GH_LOG" || fail "the monorepo app's draft is not walkie/v1.2.3"
 
 for cfg in nocloud depot legacy; do mkdir -p "$TMP/cfg/$cfg/release"; done
 jq 'del(.build_settings, .build_secrets)' "$TMP/rel/release/mac.json" >"$TMP/cfg/nocloud/release/mac.json"

@@ -35,6 +35,7 @@ load_config() {
   REPO="$(config .repo)"
   BUNDLE_ID="$(config .bundle_id)"
   PROFILE="$(config .profile)"
+  TAG_PREFIX="$(config .tag_prefix)"
   NOTES_MODE="$(config .notes)"
   NOTES_MODE="${NOTES_MODE:-generated}"
   case "$NOTES_MODE" in generated | bullets | file) ;; *) die "release/mac.json .notes must be generated, bullets or file." ;; esac
@@ -186,12 +187,19 @@ $(git -C "$ROOT" status --short)"
     || die "HEAD is not on origin/$branch; push first."
 }
 
+tag_for() { printf '%sv%s' "${TAG_PREFIX:+$TAG_PREFIX/}" "$1"; }
+
 require_tag_at_head() {
-  local refs
-  refs="$(git -C "$ROOT" ls-remote --tags origin "refs/tags/$1" "refs/tags/$1^{}")" \
-    || die "git ls-remote origin failed."
-  [ -n "$refs" ] || return 0
-  [ "$(tail -1 <<<"$refs" | cut -f1)" = "$(git -C "$ROOT" rev-parse HEAD)" ] \
+  local out type sha
+  if ! out="$(gh api "repos/$REPO/git/ref/tags/$1" --jq '"\(.object.type) \(.object.sha)"' 2>&1)"; then
+    grep -q 'HTTP 404' <<<"$out" || die "gh could not read tag $1 on $REPO: $out"
+    return 0
+  fi
+  read -r type sha <<<"$out"
+  if [ "$type" = tag ]; then
+    sha="$(gh api "repos/$REPO/git/tags/$sha" --jq .object.sha 2>&1)" || die "gh could not read annotated tag $1 on $REPO: $sha"
+  fi
+  [ "$sha" = "$(git -C "$ROOT" rev-parse HEAD)" ] \
     || die "tag $1 exists on another commit; bump the version instead of moving the tag."
 }
 
@@ -210,9 +218,9 @@ draft_exists() {
 
 previous_release_tag() {
   local tags
-  tags="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 20 \
+  tags="$(gh release list --repo "$REPO" --exclude-drafts --exclude-pre-releases --limit 100 \
     --json tagName --jq '.[].tagName')" || return 1
-  grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" | grep -vxF "$1" | head -1 || true
+  grep -E "^${TAG_PREFIX:+$TAG_PREFIX/}v[0-9]+\\.[0-9]+\\.[0-9]+$" <<<"$tags" | grep -vxF "$1" | head -1 || true
 }
 
 clean_notes() {
@@ -226,10 +234,10 @@ notes_file() { printf '%s/release-notes/%s.md' "$ROOT" "$1"; }
 notes_args() {
   local tag="$1" previous body=""
   if [ "$NOTES_MODE" = file ]; then
-    NOTES=(--notes-file "$(notes_file "${tag#v}")")
+    NOTES=(--notes-file "$(notes_file "${tag##*v}")")
     return 0
   fi
-  NOTES=(--notes "$NAME ${tag#v} for Mac.")
+  NOTES=(--notes "$NAME ${tag##*v} for Mac.")
   previous="$(previous_release_tag "$tag")" || die "gh could not list releases."
   [ -n "$previous" ] || return 0
   if [ "$NOTES_MODE" = generated ]; then
@@ -245,11 +253,11 @@ publish_draft() {
   local tag="$1" dmg="$2" sig="$3"
   if draft_exists "$tag"; then
     gh release upload "$tag" "$dmg" "$sig" --repo "$REPO" --clobber
-    [ "$NOTES_MODE" != file ] || gh release edit "$tag" --repo "$REPO" --notes-file "$(notes_file "${tag#v}")"
+    [ "$NOTES_MODE" != file ] || gh release edit "$tag" --repo "$REPO" --notes-file "$(notes_file "${tag##*v}")"
   else
     notes_args "$tag"
     gh release create "$tag" "$dmg" "$sig" --repo "$REPO" --draft --target "$(git -C "$ROOT" rev-parse HEAD)" \
-      --title "$NAME ${tag#v}" "${NOTES[@]}"
+      --title "$NAME ${tag##*v}" "${NOTES[@]}"
   fi
 }
 
@@ -407,10 +415,10 @@ run_depot() {
 
 release_in_cloud() {
   local version="$1" sha tag
-  require_tag_at_head "v$version"
-  draft_exists "v$version" || true
+  require_tag_at_head "$(tag_for "$version")"
+  draft_exists "$(tag_for "$version")" || true
   sha="$(git -C "$ROOT" rev-parse HEAD)"
-  tag="release-mac/$RUN_PATH/v$version"
+  tag="release-mac/$RUN_PATH/$(tag_for "$version")"
   [ "$DRY_RUN" -eq 0 ] || tag="$tag-dry-run"
   step "2. Build, sign, notarize and draft in the cloud ($RUN_PATH, $tag)"
   run_depot "$tag" "$sha"
@@ -418,8 +426,8 @@ release_in_cloud() {
     printf '\n--dry-run: nothing published. The %s run built, notarized and signed the feed for v%s.\n' "$RUN_PATH" "$version"
     return 0
   fi
-  draft_exists "v$version" || die "the $RUN_PATH run finished, but $REPO has no draft v$version."
-  printf '\nDrafted v%s on %s from the %s run.\n' "$version" "$REPO" "$RUN_PATH"
+  draft_exists "$(tag_for "$version")" || die "the $RUN_PATH run finished, but $REPO has no draft $(tag_for "$version")."
+  printf '\nDrafted %s on %s from the %s run.\n' "$(tag_for "$version")" "$REPO" "$RUN_PATH"
 }
 
 usage() { die "usage: scripts/release-mac.sh [--local] [--dry-run]"; }
@@ -439,7 +447,11 @@ main() {
     shift
   done
   [ "$(uname -s)" = "Darwin" ] || die "macOS only."
-  ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run from inside the app's git checkout."
+  if [ -f release/mac.json ]; then
+    ROOT="$PWD"
+  else
+    ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run from inside the app's git checkout."
+  fi
   command -v jq >/dev/null 2>&1 || die "jq is not installed."
   load_config
 
@@ -481,7 +493,7 @@ main() {
   local plist_version
   plist_version="$(plist_value "$info_plist" CFBundleShortVersionString)"
   [[ "$plist_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "CFBundleShortVersionString in $info_plist is '$plist_version', not a version like 1.2.3."
-  require_tag_at_head "v$plist_version"
+  require_tag_at_head "$(tag_for "$plist_version")"
   if [ "$NOTES_MODE" = file ]; then
     local notes
     notes="$(notes_file "$(plist_value "$info_plist" CFBundleShortVersionString)")"
@@ -532,8 +544,8 @@ main() {
   local version
   version="$(plist_value "$app/Contents/Info.plist" CFBundleShortVersionString)"
   [ -n "$version" ] || die "the exported app has no CFBundleShortVersionString."
-  require_tag_at_head "v$version"
-  draft_exists "v$version" || true
+  require_tag_at_head "$(tag_for "$version")"
+  draft_exists "$(tag_for "$version")" || true
 
   step "3. DMG: sign, notarize, staple"
   local dmg_dir="$WORK/dmg" dmg gatekeeper
@@ -563,8 +575,8 @@ main() {
     printf '\n--dry-run: nothing published. %s and its .sig are in %s\n' "$(basename "$dmg")" "$dmg_dir"
     exit 0
   fi
-  publish_draft "v$version" "$dmg" "$dmg.sig"
-  printf '\nDrafted v%s on %s: %s and its .sig.\n' "$version" "$REPO" "$(basename "$dmg")"
+  publish_draft "$(tag_for "$version")" "$dmg" "$dmg.sig"
+  printf '\nDrafted %s on %s: %s and its .sig.\n' "$(tag_for "$version")" "$REPO" "$(basename "$dmg")"
 }
 
 [ "${BASH_SOURCE[0]}" != "$0" ] || main "$@"
