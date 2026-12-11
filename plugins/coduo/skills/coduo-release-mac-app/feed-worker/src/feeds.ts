@@ -1,9 +1,14 @@
 export const SITE = "https://www.coduo.co"
 
-export const RELEASE_REPOSITORIES: Record<string, string> = {
-  calendar: "Coduo-Studio/menubar-calendar",
-  email: "Coduo-Studio/menubar-email",
-  todo: "Coduo-Studio/menubar-todo",
-  habit: "Coduo-Studio/menubar-habit",
-  foldir: "Coduo-Studio/folder-shelf",
+export interface Feed {
+  repository: string
+  tagPrefix?: string
+}
+
+export const FEEDS: Record<string, Feed> = {
+  calendar: { repository: "Coduo-Studio/menubar-calendar" },
+  email: { repository: "Coduo-Studio/menubar-email" },
+  todo: { repository: "Coduo-Studio/menubar-todo" },
+  habit: { repository: "Coduo-Studio/menubar-habit" },
+  foldir: { repository: "Coduo-Studio/folder-shelf" },
 }
