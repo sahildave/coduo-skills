@@ -78,7 +78,7 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
 - Already `MERGED`: skip to Step 3.
 - The user said "merge" in this request: `gh pr checks <n>` must be all green
   (run `gh pr checks <n> --watch` in the background if they are still going).
-  Then merge with the method the repo uses (`gh pr list --state merged -L 5`
+  Then do the merge checks in the next bullet, and merge with the method the repo uses (`gh pr list --state merged -L 5`
   shows it; `gh repo view --json squashMergeAllowed,mergeCommitAllowed` shows
   what is allowed). Leave out `--delete-branch`: it switches branches in
   whichever checkout you run it from, and Step 4 does the teardown in the right
@@ -95,7 +95,7 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
   2. Once the head carries the marker and no blocker is open, look at
      `gh pr checks <n>` for a run already going. If there is none, wait for
      the other listed statuses to be green, then start `run` once, with
-     `<branch>` filled in.
+     `<branch>` set to the PR's head branch.
   3. Wait in the background. Merge when every listed status is green on the head
      SHA and its description contains the check's `describes` text.
 
