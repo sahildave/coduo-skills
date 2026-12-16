@@ -42,7 +42,11 @@ merged.
 
 ## Step 1b — Review, if nobody has
 
-Skip when the PR is already `MERGED`. Otherwise read the head SHA
+Skip when the PR is already `MERGED`. If the user said "merge",
+do item 1 of the merge checks (Step 2) first, so one review and one run cover
+the final head.
+
+Read the head SHA
 (`gh pr view <n> --json headRefOid`) and look for this skill's marker in the
 PR comments:
 
@@ -74,11 +78,29 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
 - Already `MERGED`: skip to Step 3.
 - The user said "merge" in this request: `gh pr checks <n>` must be all green
   (run `gh pr checks <n> --watch` in the background if they are still going).
-  Then merge with the method the repo uses (`gh pr list --state merged -L 5`
+  Then do the merge checks in the next bullet, and merge with the method the repo uses (`gh pr list --state merged -L 5`
   shows it; `gh repo view --json squashMergeAllowed,mergeCommitAllowed` shows
   what is allowed). Leave out `--delete-branch`: it switches branches in
   whichever checkout you run it from, and Step 4 does the teardown in the right
   order.
+- **Merge checks.** A repo may list the commit statuses a merge into its default
+  branch needs, under `mergeChecks` in `.afk-setup/config.yaml` on that branch:
+  `gh api repos/{owner}/{repo}/contents/.afk-setup/config.yaml -H 'Accept: application/vnd.github.raw+json'`
+  (a 404, or no `mergeChecks` key, means none). A check applies when the PR touches one of its `paths`, or
+  always when it has none. A check with a `run` command costs real time and
+  money, so the order is: update the branch, review, run, merge.
+  1. If the base gained commits on the check's `paths`, merge the base into the
+     branch, push, and review the new commits (Step 1b). Other changes on the
+     base need no update and no new run.
+  2. Once the head carries the marker and no blocker is open, look at
+     `gh pr checks <n>` for a run already going. If there is none, wait for
+     the other listed statuses to be green, then start `run` once, with
+     `<branch>` set to the PR's head branch.
+  3. Wait in the background. Merge when every listed status is green on the head
+     SHA and its description contains the check's `describes` text.
+
+  Any later commit needs its review and then another run. The coduo-gate hook,
+  `afk land` and `afk merge` refuse a merge that misses a step and name the next one.
 - A red check or a conflict: stop and name the failing check or the conflicted
   files. Resolve conflicts with `/resolving-merge-conflicts`, and only when the
   user asked for the merge.
