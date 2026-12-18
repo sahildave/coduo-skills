@@ -106,18 +106,19 @@ fallback phrases marked as such.
 ## 3b. Analyse the gaps
 
 1. **Topic gap table**: per topic, competitor appearances minus ours.
-2. **Sources**: from runs a competitor won, open the top ~12 sources ranked by how many
-   distinct prompts cite them. Skip a competitor's own product pages (home, pricing,
-   features, docs). Per source record owner, page type, competitors named, the claim,
-   whether we are listed, and a `group`:
-   - **CLAIM**: a directory, marketplace or listing we can submit to or edit.
-   - **EARN**: a listicle, review or community thread we must be featured in.
-   - **skip: <reason>**: nothing we can act on (a competitor-owned roundup, a repo,
+2. **Sources**: do this item every run. From runs a competitor won, drop a
+   competitor's own product pages (home, pricing, features, docs), then open the top
+   ~12 of the rest, ranked by how many distinct prompts cite them. Per source record
+   owner, page type, competitors named, the claim, whether we are listed, and a
+   `group`:
+   - `CLAIM`: a directory, marketplace or listing we can submit to or edit.
+   - `EARN`: a listicle, review or community thread we must be featured in.
+   - `skip: <reason>`: nothing we can act on (a competitor-owned roundup, a repo,
      docs, a video).
 
-   The other two groups live elsewhere in the file: **OWN** is the page map (item 3),
-   and **CORRECT** is the wrong-claims list (Gitsu's 2026-10-24 source map calls it
-   CONTEST). Do this step every run; the parasite routine picks its listings and
+   The other two groups live elsewhere in the file: OWN is the page map (item 3), and
+   CORRECT is the wrong-claims list (some older source maps call it CONTEST). The
+   parasite routine (`coduo-seo-routines`, `parasite.md`) picks its listings and
    pitches from this table.
 3. **Page map**: map each prompt to the existing page that should win. Propose a new
    page only for a prompt with none.
@@ -126,8 +127,8 @@ fallback phrases marked as such.
    A spoofed UA does not prove real-bot access: confirm with a real fetch (ask
    ChatGPT or Claude to open a URL) and the firewall log.
 
-**Done when** each topic has a gap number, each opened source has its row, and each
-prompt has a page path or `none`.
+**Done when** each topic has a gap number, each opened source has its row with a
+`group`, and each prompt has a page path or `none`.
 
 ## 4. Write the fan-out register
 
