@@ -1,15 +1,12 @@
 ---
 name: coduo-mac-clean
-description: Free disk space on a developer's Mac with the bundled mac-clean script, which lists caches, build output and AI models with sizes, has Claude explain what each costs, and lets the owner tick what to delete. Use whenever the disk is full or nearly full, a build or download fails with "No space left on device", or the owner asks to clean up the Mac, free space, find what is taking space, or remove old models, caches or build folders, even if they don't say "mac-clean".
+description: Free disk space on a developer's Mac with the bundled mac-clean script (caches, build output and AI models listed with sizes; the owner ticks what to delete). Use whenever the disk is full or nearly full, a build or download fails with "No space left on device", or the owner asks to clean up the Mac, free space, find what is taking space, or remove old models, caches or build folders.
 ---
 
 # Coduo Mac clean
 
-`scripts/mac-clean` (next to this file) does the cleanup. It is a plain bash script with no
-dependencies beyond the tools it cleans (`npm`, `pnpm`, `uv`, `brew`, `xcrun`, `git`) and,
-for the summary, the `claude` CLI.
-
-What it offers, biggest first:
+`scripts/mac-clean` (next to this file) does the cleanup; the `claude` CLI writes its
+summary. What it offers, biggest first:
 
 | Row | Starts | Comes back how |
 |---|---|---|
@@ -48,11 +45,9 @@ If the owner wants a click instead of a command, a one-line app works:
 
 ## Another account on the same Mac
 
-Files in another user's home are not writable from this one, and `sudo` needs the owner's
-password, which an agent never types. Copy the script somewhere that user can read (for
-example the shared folder `/Users/Shared`) and give the owner `sudo -u <user> -i <path>/mac-clean` to run in
-their own terminal. The Claude summary there needs `claude` signed in under that account; the
-cleanup works without it.
+`sudo` needs the owner's password, which an agent never types. Copy the script somewhere
+that user can read (e.g. `/Users/Shared`) and give the owner `sudo -u <user> -i <path>/mac-clean`
+to run in their own terminal. The summary needs `claude` signed in under that account.
 
 ## What the script leaves for a judgement call
 

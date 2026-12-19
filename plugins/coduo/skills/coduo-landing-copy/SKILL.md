@@ -1,67 +1,56 @@
 ---
 name: coduo-landing-copy
-description: "Landing-page copy consultant for a Coduo product: grade each section of the existing landing page as placeholder, draft or polished, suggest copy grounded in the product's features list, and show 2-3 options per changed section on the real landing route behind a variant switcher, then fold the pick in and remove the switcher. Use when reviewing, rewriting or filling in landing or homepage copy, or when the hero, section text or calls to action need work."
+description: "Landing-page copy for a Coduo product: grade each section against features.md, show 2-3 copy variants per picked section on the real route behind a switcher, then fold the pick in. Use when reviewing, rewriting or filling in landing or homepage copy, the hero, section text or calls to action. A new layout or redesign is `coduo-product-prototype`."
 disable-model-invocation: false
 ---
 
 # Landing copy
 
-The page stays; the words change. This skill works on the landing page the product
-already has, in its own components and styling. A new layout or a redesign is
-`coduo-product-prototype` or the repo's design skill, not this one.
+The page stays; the words change. Work in the landing page's own components and
+styling.
 
-Three leading words run through it:
-
-- **Maturity**: how finished a section's copy is. One of `placeholder`, `draft`,
+- **Maturity**: how finished a section's copy is: `placeholder`, `draft` or
   `polished`. It decides how hard you touch the section.
 - **Variant**: one candidate version of a section's copy, rendered on the real page.
 - **Fold**: putting the picked variant into the real component and deleting the rest.
 
 ## Voice
 
-Plain, down-to-earth and dry by default: the `unslop` voice, which is the house voice.
-No boasting, no hustle, no hype. If the user names another preset in the request
-("technical", "warm", "playful"), use it for tone and keep every rule below anyway.
+The house voice is `unslop`: plain, dry, no hype. A preset the user names
+("technical", "warm", "playful") sets the tone; these rules still bind every line:
 
-These rules bind every line you write for the page:
-
-1. Hero and section copy stays at 20 words or fewer per sentence.
-2. Use concrete verbs and nouns in place of "innovative", "seamless", "world-class",
-   "supercharge" and "unlock".
-3. Claim only what ships today. A feature that is not built yet is not on the page.
-   features.md's Evidence column is the test.
+1. Hero and section sentences stay at 20 words or fewer.
+2. Concrete verbs and nouns instead of "innovative", "seamless", "world-class",
+   "supercharge", "unlock".
+3. Claim only what ships today; features.md's Evidence column is the test.
 4. **Swap test.** A line that would work unchanged on a competitor's site gets
    rewritten until it names something only this product does or says.
-5. If a section reads like a SaaS landing page, rewrite it drier.
-6. Each section passes the **5-second test** on its own job: a visitor can say what it
-   is, what is in it for them, and what to do next. The hero must pass all three.
+5. A section that reads like a SaaS landing page gets rewritten drier.
+6. Each section passes the **5-second test** on its own job: a visitor can say
+   what it is, what is in it for them, and what to do next. The hero passes all
+   three.
 
-The repo's own voice doc wins where it is stricter (step 1 finds it).
+The repo's own voice doc wins where it is stricter.
 
 ## Steps
 
 ### 1. Read the inputs
 
-Read, in this order:
-
-1. The repo's `AGENTS.md` and `CLAUDE.md`, the root ones and any inside the landing
-   folder. Note i18n (are strings in locale files?), screenshot or e2e baselines that
-   cover the landing page, and anything that owns the landing folder.
-2. `docs/product/features.md`. It is the `coduo-product-market` skill's output: a table
-   `Feature | Tier | Evidence | Benefit | Beats the baseline because | Landing use`,
-   tiers Must-have, Good-to-have and Extra, and a header naming the **Baseline
-   alternative** (what a visitor uses today instead) and the **Named competitors**
-   (paid rivals the owner compares against). Its `## Positioning flags` and
-   `## Claims the code contradicts` sections are findings for step 2: a flagged
-   promise is parity, so it never leads the hero as the reason to switch, and a
-   contradicted claim is copy to rewrite. If it is missing, stop and tell the
-   user to run `coduo-product-market` in audit mode first, and offer to run it. Copy
-   written without it has nothing to be true to.
-3. `docs/product/product-market.md` if present: the PM-NNN signals and their
+1. The root `AGENTS.md` and `CLAUDE.md` and any in the landing folder. Note
+   i18n (strings in locale files?), screenshot or e2e baselines covering the
+   landing page, and anything that owns the landing folder.
+2. `docs/product/features.md`, written by `coduo-product-market` (its SKILL.md
+   defines the format). Read the tiers (Must-have, Good-to-have, Extra), the
+   **Baseline alternative** and **Named competitors** header lines, and two
+   sections: a `## Positioning flags` promise is parity, so it never leads the
+   hero as the reason to switch; a `## Claims the code contradicts` line is copy
+   to rewrite. If features.md is missing, stop, tell the user to run
+   `coduo-product-market` in audit mode first, and offer to run it.
+3. `docs/product/product-market.md` if present: PM-NNN signals and their
    "Landing-page use" fields.
-4. The repo's design or voice doc: a design skill under `.claude/skills/*-design/`
-   (its copy or voice section), `docs/design/`, or a `DESIGN.md`.
-5. The landing source: the file that serves `/` on the marketing site. List the
+4. The repo's design or voice doc: a `.claude/skills/*-design/` skill (its copy
+   or voice section), `docs/design/`, or a `DESIGN.md`.
+5. The landing source, the file that serves `/` on the marketing site. List
    candidates from tracked files, so build output and agent worktrees stay out:
 
    ```bash
@@ -69,25 +58,24 @@ Read, in this order:
      | grep -vE '^(docs|\.claude|e2e|tests?)/'
    ```
 
-   A product app's shell (a bare Vite `index.html` mounting a root div) is not the
-   landing page; the marketing route usually sits in `landing/`, `web/`, `site/` or a
-   route group like `app/(landing)/`. If two candidates remain, ask. Read the page file,
-   every section component it renders, top to bottom, and any data or content file
-   those components take their strings from (a `landing-data.ts`, a content folder).
-   Note the tests that assert on copy strings: the fold has to update them.
-6. Any discussion or spec already deciding landing copy: `ls docs/product/` for a
-   folder named for the landing page, and open landing-copy tickets. A decision recorded
-   there is input, not something to re-propose.
+   A product app's shell (a bare Vite `index.html` mounting a root div) is not
+   the landing page; the marketing route usually sits in `landing/`, `web/`,
+   `site/` or a route group like `app/(landing)/`. If two candidates remain, ask.
+   Read the page file, every section component in render order, and any data or
+   content file they take strings from. Note the tests that assert on copy
+   strings: the fold updates them.
+6. Decisions already made: a landing folder under `docs/product/` and open
+   landing-copy tickets. A recorded decision is input, not something to
+   re-propose.
 
-**Done when** you can name the landing route file, every section component in render
-order, the baseline alternative, the Must-have features, the voice doc (or "none"), and
-the repo rules that touch landing copy (i18n, baselines). If features.md is missing,
-you have stopped and told the user.
+**Done when** you can name the route file, every section component in render
+order, the baseline alternative, the Must-have features, the voice doc (or
+"none"), and the repo rules touching landing copy.
 
 ### 2. Grade maturity, then report
 
-Walk the page section by section (hero, each feature block, social proof, pricing
-teaser, FAQ, final call to action, footer) and give each one a maturity:
+Grade each section (hero, feature blocks, social proof, pricing teaser, FAQ,
+final call to action, footer):
 
 | Maturity | Signs | What you do |
 | --- | --- | --- |
@@ -95,9 +83,9 @@ teaser, FAQ, final call to action, footer) and give each one a maturity:
 | `draft` | real and about this product, but vague, long, boasting, fails the swap test, or buries the benefit | Full review with the `copy-editing` skill's sweeps |
 | `polished` | specific, passes the voice rules and the 5-second test | Minimal edits; say "leave it" when nothing is wrong |
 
-Then map features.md onto the page. Every Must-have feature the page never mentions is
-a finding, and these go first in the report. A section that mentions an Extra-tier
-feature while a Must-have is missing is the second finding.
+Then map features.md onto the page. A Must-have the page never mentions is a
+finding and goes first; a section featuring an Extra while a Must-have is
+missing is the second.
 
 Write the report before changing anything:
 
@@ -116,86 +104,79 @@ Route: <file>. Baseline alternative: <from features.md>. Voice: <preset>.
 - High impact: <hero clarity first, then missing Must-haves, then placeholder sections>
 ```
 
-Put the value proposition (the hero) first under High impact whenever it fails the
-5-second test: nothing lower on the page helps a visitor who left at the hero.
+A hero that fails the 5-second test goes first under High impact.
 
-**Done when** every section in render order has a row with a quoted line as evidence,
-every Must-have feature is either matched to a section or listed as missing, and the
-report is in front of the user. Ask which sections to work on before step 3.
+**Done when** every section has a row with a quoted line, and every Must-have is
+matched to a section or listed as missing. Ask which sections to work on before
+step 3.
 
 ### 3. Build variants on the real page
 
-For each section the user picked, write 2 or 3 variants. Variants differ in message or
-angle (lead with the baseline pain, lead with the Must-have feature, lead with the
-outcome), not in wording. Two variants that make the same point in different words are
-one variant: replace one. A `polished` section the user picked still gets variants,
-but one of them is the current copy.
+For each picked section, write 2 or 3 variants that differ in angle (lead with
+the baseline pain, with the Must-have feature, or with the outcome), not in
+wording. A picked `polished` section keeps its current copy as one variant.
 
-Render them with the `prototype` skill's UI branch, sub-shape A: the existing landing
-route and the `?variant=` search param. That skill calls copy-only variants an
-anti-pattern; here they are the point, so this skill overrides it: variants change
-copy only, and the page's components, styles and layout stay untouched.
+Render them with the `prototype` skill's UI branch, sub-shape A: the existing
+route plus the `?variant=` search param. That skill calls copy-only variants an
+anti-pattern; here they are the point, so variants change copy only and leave
+components, styles and layout untouched.
 
-The switcher is a **DialKit** panel (npm `dialkit`, github.com/joshpuckett/dialkit), not
-that skill's `PrototypeSwitcher` bar: one select per picked section, listing its
-variants. DialKit is the view; the URL is the state. The panel reads its defaults from
-`?variant=` and writes each pick back to it, so a link reproduces the selection.
+The switcher is a **DialKit** panel (npm `dialkit`, github.com/joshpuckett/dialkit),
+not that skill's `PrototypeSwitcher`: one select per picked section. The URL is
+the state: the panel reads its defaults from `?variant=` and writes each pick
+back, so a link reproduces the selection.
 
-- Read DialKit's README and `node_modules/dialkit/dist/*.d.ts` before writing the panel,
-  and use the calls they declare. The working reference is harbour
- : `src/components/dev-persona-bar/dev-persona-bar-view.tsx`
-  (`DialRoot`, `useDialKitController`; DialKit exposes values, not a change event, so
-  write the URL on the difference) and `dev-persona-bar.tsx`, which loads that view
-  through `next/dynamic`. Load the panel the same way, so no route bundles it statically.
-- Import a local `dialkit.css`: the package's `dist/styles.css` with its Google Fonts
-  `@import` removed. Never import the package's own CSS.
+- Read DialKit's README and `node_modules/dialkit/dist/*.d.ts` first and use the
+  calls they declare. Working reference, in harbour:
+  `src/components/dev-persona-bar/dev-persona-bar-view.tsx` (`DialRoot`,
+  `useDialKitController`; DialKit exposes values, not a change event, so write
+  the URL on the difference) and `dev-persona-bar.tsx`, which loads the view
+  through `next/dynamic`. Load the panel the same way, so no route bundles it
+  statically.
+- Import a local `dialkit.css`: the package's `dist/styles.css` with its Google
+  Fonts `@import` removed. Never import the package's own CSS.
 - Render the panel only when `process.env.NODE_ENV !== 'production'`.
-- If the landing package lacks `dialkit`, run `npm install -D dialkit` there: a dev
-  dependency, never a runtime one (harbour keeps it in `devDependencies`). Say so in
-  your step 3 message: the fold uninstalls it.
+- If the landing package lacks `dialkit`, `npm install -D dialkit` there (dev
+  dependency only) and say so; the fold uninstalls it.
 
-Three rules make the fold check in step 5 reliable:
+Three rules make the fold check reliable:
 
-- `variant` is the only search param you add. Its value names the section and the
-  variant: `?variant=hero-A`, `?variant=features-C`. To show a mix, list values in the
-  same param (`?variant=hero-A,features-C`); never add a second key such as `?hero=`.
+- `variant` is the only search param you add. Its value names section and
+  variant: `?variant=hero-A`; a mix is `?variant=hero-A,features-C`. Never a
+  second key such as `?hero=`.
 - Every variant component's name starts with `CopyVariant` (`CopyVariantHeroA`).
-- Every branch that reads `variant`, every variant string constant, and every file you
-  add (the panel and `dialkit.css` included) carries the comment marker
+- Every branch that reads `variant`, every variant string constant, and every
+  file you add (panel and `dialkit.css` included) carries the comment marker
   `landing-copy-variant`, on the same line or the line above.
 
-If the repo keeps strings in locale files, put variant strings next to the component as
-marked constants; locale files get only the winner, at the fold.
+With locale files, keep variant strings next to the component as marked
+constants; locale files get only the winner, at the fold.
 
-Run the landing dev server (the repo's `.claude/launch.json` entry or its `package.json`
-script) and open each variant once to check it renders.
+Run the landing dev server (`.claude/launch.json` or the `package.json`
+script) and open each variant once.
 
-**Done when** each picked section has 2-3 variants with distinct angles, every variant
-URL loads, and the user has the URLs, with one line per variant naming its angle.
+**Done when** every variant URL loads and the user has the URLs, one line per
+variant naming its angle.
 
 ### 4. Pick
 
-The user picks per section, or asks for another round. Another round replaces the
-losing variants; keep at most 3 alive.
+The user picks per section or asks for another round. A new round replaces the
+losers; keep at most 3 alive.
 
 ### 5. Fold
 
-Nothing checks the landing page for a leftover switcher except this step. Some repos
-leave the landing folder out of their screenshot gate on purpose, so a stray `?variant=`
-branch can reach production unseen. Fold before any commit:
+Only this step catches a leftover switcher (some repos keep the landing folder
+out of their screenshot gate), so fold before any commit:
 
-1. Write the winning copy into the real components (and locale files, if the repo has
-   them), with no variant condition around it. Update any test that asserted on the old
-   strings.
-2. Delete the DialKit panel and its `dialkit.css`, every losing variant and its
-   constants, every `CopyVariant*` component and every file you added for variants. If
-   step 3 installed `dialkit`, run `npm uninstall dialkit` in the landing package (or
-   its package manager's equivalent).
-3. Run the fold check from the repo root, with `<landing>` set to the landing folder.
-   The first grep covers the whole repo, because the panel can sit outside the landing
-   folder (`src/components/`). It names DialKit's symbols and CSS file, never the bare
-   package name, so a lockfile cannot match. The second reads the `variant` param,
-   which docs mention in prose, so it stays inside `<landing>`:
+1. Write the winning copy into the real components (and locale files), with no
+   variant condition. Update tests that asserted on the old strings.
+2. Delete the DialKit panel and `dialkit.css`, every losing variant and its
+   constants, every `CopyVariant*` component and every file you added. If step 3
+   installed `dialkit`, uninstall it in the landing package.
+3. Run the fold check from the repo root. The first grep covers the whole repo
+   (the panel can sit outside the landing folder) and names DialKit's symbols,
+   never the package name, so a lockfile cannot match. The second stays inside
+   `<landing>`, because docs mention `variant` in prose:
 
    ```bash
    landing='<landing>'   # quoted: route groups such as src/app/(landing) have brackets
@@ -207,22 +188,18 @@ branch can reach production unseen. Fold before any commit:
      echo "landing-check exit=$?"; git status --short
    ```
 
-   Both greps must print nothing and both exits must be `1`. Show the output to the
-   user verbatim. A match is a leftover: remove it and run again. The one exception is
-   a DialKit panel that was in the repo before step 3: leave it, and name it to the
-   user. In `git status`,
-   every new file must be one the user meant to keep; an untracked variant file is a
-   leftover too.
-4. Run what the repo's rules (from step 1) require for landing changes: its lint and
-   typecheck for the landing package, and its screenshot or e2e tests if they cover the
-   landing page. A screenshot that changed on purpose is re-baselined in the same commit,
-   the way the repo's rules say.
+   Both greps print nothing and both exits are `1`; show the output verbatim. A
+   match is a leftover: remove it and rerun. Exception: a DialKit panel that was
+   in the repo before step 3 stays, named to the user. Every new file in
+   `git status` must be one the user meant to keep.
+4. Run the repo's landing checks from step 1 (lint, typecheck, and screenshot or
+   e2e tests covering the page). Re-baseline an intended screenshot change in
+   the same commit.
 
-**Done when** both fold-check greps printed nothing with `exit=1`, their output is in front of the
-user, the repo's landing checks pass, and the winning copy renders on the plain route
-with no `?variant=`.
+**Done when** the fold check is clean with its output shown, the landing checks
+pass, and the winning copy renders on the plain route.
 
 ## References
 
-[references/sources.md](references/sources.md) credits the ideas borrowed here and
-their licences. Read it when you change the rules.
+[references/sources.md](references/sources.md) credits the borrowed ideas and
+their licences. Read it before changing the rules.

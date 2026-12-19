@@ -1,12 +1,11 @@
 ---
 name: coduo-no-comments
-description: "Remove code comments and keep what they knew: delete the ones that restate code or are stale, turn an excuse into a fix or an issue, and move a decision into the code or an ADR. Two modes: the comments a change adds (a build step of coduo-implement, on the task's own diff), or a sweep of a whole repo with a ratchet lint that stops new ones. Use for /coduo-no-comments, 'prune comments', 'ban comments', 'sweep the comments' or 'find useless comments in this repo'."
+description: "Remove code comments and keep what they knew: delete restating or stale ones, turn an excuse into a fix or an issue, move a decision into code or an ADR. Modes: a change's own comments (a coduo-implement step), or a repo sweep with a ratchet lint. Use for /coduo-no-comments, 'prune comments', 'ban comments', 'sweep the comments', 'find useless comments in this repo'."
 disable-model-invocation: false
 ---
 
-A comment that restates the code costs reading and goes stale. A comment
-that excuses a hack lets the hack spread. A comment that carries a fact means
-the code, or a decision record, should carry it. Code ends with none.
+Code ends with no comments: a restating one goes stale, an excuse lets the
+hack spread, and a fact belongs in the code or a decision record.
 
 ## Verdicts
 
@@ -21,9 +20,8 @@ Every comment gets one:
 | KEEP | A license or copyright header. A line a tool reads: `// ignore:`, a lint, format or coverage pragma, a shebang, a formatter's bare `//`. An existing doc comment on a public API that states its contract. | Keep, in both modes. A new one is not added (Mode 1). |
 
 Unsure between TAUTOLOGY and DECISION: it is a DECISION. A workaround for
-something we cannot change is a DECISION, not an EXCUSE. Never delete a
-DECISION before its reshape or its record exists: the repo then says less
-than before. Do not shorten a comment to save it.
+something we cannot change is a DECISION, not an EXCUSE. Delete a DECISION
+only after its reshape or record exists. Do not shorten a comment to save it.
 
 ## Mode 1: the comments your change adds
 
@@ -38,14 +36,14 @@ on lines you only moved are out of scope.
    own Verify run.
 4. Report the deletions, the reshapes, the issues filed and anything left.
 
-Mode 1 runs on every change that adds a line: an AFK lane, a fix pass, a
-review fix, a quick fix in a chat. None is too small to skip it.
+Mode 1 runs on every change that adds a line (an AFK lane, a fix pass, a
+review fix, a quick chat fix), however small.
 
-If the repo has `scripts/no-comments`, it must pass. A new comment fails it.
+If the repo has `scripts/no-comments`, it must pass; a new comment fails it.
 Never raise `scripts/no-comments.baseline` or add a file to it (a renamed
 file keeps its count), and never put a reason after a tool directive such as
-`// ignore: <lint>`: the lint fails both. A new contract doc
-comment is not added; the contract goes in a name, a type or a test.
+`// ignore: <lint>`: the lint fails both. No new contract doc comments; the
+contract goes in a name, a type or a test.
 
 ## Mode 2: sweep a repo
 
@@ -95,17 +93,10 @@ Only when the user names the repo or a directory. Work in a worktree.
 
 ## Examples
 
-- `// loop over the lanes` → TAUTOLOGY.
-- `/// Values come from docs/design/system.md.` and the file is gone → STALE.
-- `// TODO(settings): open the sheet once it is designed` on a key that does
-  nothing → EXCUSE: an issue.
 - `// merged PRs are cached 10 min; on error treat as not merged` → DECISION,
   in code: `MERGED_TTL_MS`, and a test for the error path.
 - `// iOS ignores edge deferral while the home indicator is auto-hidden` →
   DECISION, in `docs/adr/`.
 
 Adapted from pstack's `no-comments` and its Comment Sicko agent
-(cursor/plugins, MIT, Lauren Tan): its fresh-eyes classifier whose report the
-lead audits, and its rule that a constraint is encoded, not annotated. Added
-here: the verdicts, issues for excuses, records for decisions and the
-ratchet.
+(cursor/plugins, MIT, Lauren Tan).

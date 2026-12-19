@@ -1,18 +1,8 @@
 # Worked example
 
-A real-shaped `docs/product/calendar-nudge/discussion.md` after one session.
-The point of this file is the *texture*: decisions that name their reason,
-rejections that stay on the page, a status paragraph a stranger could act on.
-
-Compare against the failure mode, which every generic capture produces:
-
-> ## Decisions made
-> - We decided to proceed with the calendar approach.
-> - Pricing to be determined.
-
-That records that a conversation happened. It does not record the conversation.
-
----
+`docs/product/calendar-nudge/discussion.md` after one session. The failure mode
+it avoids is "Decisions made: we decided to proceed with the calendar approach",
+which records that a conversation happened, not the conversation.
 
 ```markdown
 # Calendar nudge
@@ -73,7 +63,7 @@ calendar apps show you the event; none of them get you *into* it.
 
 - Link extraction is regex against free text — it will break on the invite
   formats we have not seen. Would be told by: running it against a month of
-  The owner's real calendar before building any UI.
+  the owner's real calendar before building any UI.
 - Sandboxing + calendar entitlement means a TCC prompt on first run, which is
   the highest-drop-off moment in the product and arrives before any value has
   been shown.

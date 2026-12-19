@@ -1,6 +1,6 @@
 # Finding contract
 
-Use this contract for initial research and periodic refreshes. Match the project's existing Markdown layout; a separate database or new schema is unnecessary.
+Use this contract for initial research and refreshes, in the project's existing Markdown layout.
 
 ## Required fields
 
@@ -42,8 +42,5 @@ For product fit, distinguish complete, partial and unsupported solutions. Check 
 
 ## Completion check
 
-- Every finding has all fields, including explicit unknowns.
-- Every claim traces to a source, an attributed report or a labeled hypothesis.
-- Numerical claims have dated plan/edition context.
-- Resolved findings and owner-entered reply/article links survive refreshes.
-- Findings share an ID when they describe the same underlying problem.
+Every finding has every field, with unknowns written as `unknown`, and every
+claim traces to a source, an attributed report or a labelled hypothesis.

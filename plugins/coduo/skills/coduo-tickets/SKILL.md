@@ -1,18 +1,10 @@
 ---
 name: coduo-tickets
-description: "Cut an AFK epic into child GitHub issues, write the `tasks:` block onto the epic's `afk:` spec from their real issue numbers, check it with `afk validate`, and render the dependency diagram onto the epic. Wraps `/to-tickets` and `/beautiful-dag`. Use after `coduo-epic`, or whenever an epic needs its children and its `tasks:` block."
+description: "Cut an AFK epic into child GitHub issues, write the `tasks:` block onto the epic's `afk:` spec from their real issue numbers, check it with `afk validate`, and render the dependency diagram onto the epic. Wraps `/to-tickets`. Use after `coduo-epic`, or whenever an epic needs its children and its `tasks:` block."
 disable-model-invocation: false
 ---
 
 # Coduo tickets
-
-Five steps, in this order:
-
-1. Read the epic.
-2. Slice the work and create the children (`/to-tickets`).
-3. Read the dependency map back off GitHub.
-4. Write `tasks:` onto the epic and pass `afk validate`.
-5. Render the diagram from `tasks:` (`/beautiful-dag`).
 
 The task key in `tasks:` is the child's issue number, so step 4 waits until
 every child exists. Until it is written, `afk validate` refuses the epic with
@@ -243,10 +235,8 @@ depth and blast radius it prints.
 
 ## 5. Render the diagram
 
-Run `/beautiful-dag` over the `tasks:` block (not native issue dependencies)
-and put the diagram in the epic body. When the graph changes, edit `tasks:`
-and re-render; never edit the picture alone. A `gate: before` task is a real
-task in its phase, not an external gate.
+Draw the Mermaid diagram from the `tasks:` block as `references/dag.md` says
+and put it in the epic body.
 
 If `docs/flow/` exists and a card lists this epic, run `coduo-flow`'s
 `sync_epics.py`, `check_flow.py` and `build_flow.py` so the card shows the

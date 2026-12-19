@@ -1,7 +1,6 @@
 # Flow map JSON schema
 
-One object, ten keys. `repository`, `description`, `nodes`, `edges`, and
-`flows` are required; the rest sharpen the page.
+`repository`, `description`, `nodes`, `edges` and `flows` are required.
 
 ```json
 {
@@ -21,13 +20,7 @@ One object, ten keys. `repository`, `description`, `nodes`, `edges`, and
 }
 ```
 
-`generatedFrom`, `architecturalConstraints`, `knownIssues`, and
-`dashboardCapabilities` are read by the next agent, not by the renderer. They
-are the map's provenance: keep them true or drop them.
-
 ## nodes
-
-One card on the canvas.
 
 ```json
 {
@@ -43,26 +36,22 @@ One card on the canvas.
 }
 ```
 
-- `id` — stable, kebab-case. Flows and edges reference it; renaming one discards
-  the human's stored QA ticks for any flow that names it.
-- `label` — two or three words. The card is 184x58px and clips longer text.
-- `layer` — the horizontal band and the colour. Colours are assigned per layer
-  in first-appearance order, so any vocabulary works. A useful default set:
-  `external`, `runtime`, `presentation`, `feature`, `application`, `state`,
-  `domain`, `data`, `integration`, `platform`, `server`, `storage`, `native`,
-  `tooling`. Reuse one layer name for every node in the same band.
-- `kind` — the role within the layer (`actor`, `entry-point`, `shell`,
-  `routing`, `feature-group`, `user-flow-controller`, `service`, `adapter`,
-  `client`, `cache`, `store`, `port`, `external-service`, `toolchain`). Read by
-  humans, not the renderer.
-- `paths` — repo-relative files. They show in the hover tooltip and feed the
-  dashboard's search, so a flow becomes findable by the file a reader is
-  staring at. External systems have none; give them `technology` instead.
-- `position` — see Canvas below.
+`id`, `label`, `layer`, `description` and `position` are required by validate.
+
+- `id`: stable kebab-case; renaming discards stored QA ticks for flows that name
+  it.
+- `label`: two or three words; the 184x58 card clips longer text.
+- `layer`: the row band and colour (assigned per layer in first-appearance
+  order). Default set: `external`, `runtime`, `presentation`, `feature`,
+  `application`, `state`, `domain`, `data`, `integration`, `platform`,
+  `server`, `storage`, `native`, `tooling`.
+- `kind`: role within the layer (`actor`, `entry-point`, `shell`, `routing`,
+  `feature-group`, `user-flow-controller`, `service`, `adapter`, `client`,
+  `cache`, `store`, `port`, `external-service`, `toolchain`). Not rendered.
+- `paths`: repo-relative files, shown in the tooltip and searched. External
+  systems have none; give them `technology`.
 
 ## edges
-
-One directed arrow. Edges are the graph; flows only traverse them.
 
 ```json
 {
@@ -75,18 +64,16 @@ One directed arrow. Edges are the graph; flows only traverse them.
 }
 ```
 
-- `id` — short and sequential (`e01`, `e02`). Flows list these.
-- `relation` — a verb phrase, lowercase, read as `source <relation> target`
-  ("mounts", "patches/rolls back", "implemented by"). It is the arrow's tooltip.
-- `protocol` — the mechanism ("Tauri IPC", "TanStack Query", "HTTPS REST").
-
-One edge per distinct relationship. When two flows use the same connection,
-they share the edge id rather than each getting their own.
+- `id`: short and sequential (`e01`, `e02`).
+- `relation` (required): lowercase verb phrase read as `source <relation>
+  target`; the arrow's tooltip.
+- `protocol`: the mechanism ("Tauri IPC", "TanStack Query", "HTTPS REST").
+- One edge per distinct relationship; flows sharing a connection share its id.
 
 ## flows
 
-The dashboard's rows. Everything except `id`, `category`, `label`, `summary`,
-and `steps` is optional, and each optional field renders its own block.
+`id`, `category`, `label`, `summary` and `steps` (at least two) are required;
+each optional field renders its own block.
 
 ```json
 {
@@ -120,36 +107,32 @@ and `steps` is optional, and each optional field renders its own block.
 }
 ```
 
-- `category` — `user` or `system`. These are the dashboard's two filter tabs,
-  and `user` is the default view.
-- `steps` — node ids in narrative order, starting at the actor or trigger. This
-  is the highlight set and the ordered "Path" list in the QA panel.
-- `edgeIds` — the edges this flow traverses. They highlight in brand colour with
-  a filled arrowhead. Cover every consecutive pair in `steps`; validate warns
-  when a step no edge touches.
-- `qa.manual[].id` — stable, kebab-case, unique within the flow. It keys the
-  checkbox in browser storage.
-- `qa.manual[].expected` — the observable result. Required by validate.
+- `category`: `user` or `system`, the dashboard's two filter tabs (`user` is
+  the default view).
+- `steps`: node ids in narrative order from the actor or trigger; the highlight
+  set and the QA panel's "Path" list.
+- `edgeIds`: edges the flow traverses, highlighted with a filled arrowhead.
+  Cover every step; validate warns otherwise.
+- `qa.manual[].id`: stable kebab-case, unique in the flow; keys the checkbox in
+  browser storage. `expected` is required.
+- `qa.automated[].command` is required.
 
 ## Canvas
 
 `layout.width` x `layout.height` (default 1480x980) is the SVG viewBox. Cards
-are 184x58 and `position` is the top-left corner.
+are 184x58; `position` is the top-left corner.
 
-- **Flow runs left to right.** Actors and entry points on the left, external
-  services on the right. A reader should be able to trace a journey without
-  backtracking.
-- **Layers stack in rows.** Nodes sharing a `layer` share a y band. Columns at
-  x = 40, 260, 480, 700, 920, 1040, 1260 and rows 80px apart hold 184px cards
-  with room for arrows.
-- **Leave 8px of clearance.** Validate warns on cards closer than that.
-- **`layout.lanes`** draw a labelled rule across the canvas at each `y` — one
-  per band of rows, naming what that band is. Optional; without them the canvas
-  is unlabelled but correct.
+- Left to right: actors and entry points left, external services right.
+- Nodes sharing a `layer` share a y band. Columns at x = 40, 260, 480, 700, 920,
+  1040, 1260 and rows 80px apart leave room for arrows.
+- Keep 8px clearance; validate warns on closer cards and on cards outside the
+  canvas.
+- `layout.lanes` draw a labelled rule at each `y`, one per band. Optional.
 
 ## What the renderer ignores
 
 `schemaVersion`, `kind`, `responsibilities`, `edges[].description`,
-`generatedFrom`, `architecturalConstraints`, `knownIssues`, and
-`dashboardCapabilities` never reach the page. They exist for the agent that
-maintains the map next. Everything else is rendered, searched, or both.
+`edges[].protocol`, `flows[].trigger`, `generatedFrom`,
+`architecturalConstraints`, `knownIssues` and `dashboardCapabilities` never
+reach the page. They are provenance for the next maintainer: keep them true or
+drop them.

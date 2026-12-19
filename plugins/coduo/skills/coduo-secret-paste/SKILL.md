@@ -1,6 +1,6 @@
 ---
 name: coduo-secret-paste
-description: Store a secret the owner pastes into Infisical (and optionally Depot CI) without any agent seeing it. Use whenever the owner must paste an API key, token or password: "paste the key", "store this secret", a new provider token, a rotated credential. Also use to list which secret names an Infisical path holds, or to check a key exists, without printing a value.
+description: Store a secret the owner pastes into Infisical (and optionally Depot CI) without any agent seeing it. Use whenever the owner must paste an API key, token or password ("paste the key", "store this secret", a new or rotated credential), or to list which secret names an Infisical path holds without printing a value.
 ---
 
 # Coduo secret paste
@@ -22,11 +22,11 @@ Start it with the terminal tool (`run_in_terminal`), then tell the owner to past
 
 Add `--depot owner/repo [--workflow file.yml]` to set the same value as a Depot CI secret.
 
-Dev first, then prod. Run it with `--env dev`, check the feature works on dev, then run it
-again with `--env prod`, only when the owner asks for prod. Never start with prod.
+Dev first: run with `--env dev`, check the feature works on dev, and run `--env prod` only
+when the owner asks for prod.
 
-- Never run it through Bash or tell the owner to use Claude Code's `!` prompt. Neither has a
-  terminal, so the paste is lost; the script refuses rather than storing an empty value.
+- Never run it through Bash or Claude Code's `!` prompt: neither has a terminal, so the
+  script refuses.
 - Never read, print or ask for the value in chat. Name the key and its path only.
 - To check it landed, or to see which keys a path holds, run `scripts/secret-names`. It prints
   each name and the length of its value, never the value, and it is safe through Bash:
@@ -43,15 +43,13 @@ again with `--env prod`, only when the owner asks for prod. Never start with pro
 
 ## The hook that refuses a printed secret
 
-`hooks/block-secret-print.py` is a PreToolUse hook on Bash. It refuses a bare
-`infisical secrets`, `infisical export` to stdout or a pipe, a `secrets get` that is neither
-captured in `$(…)`, piped nor redirected, `infisical run -- env`, an `echo` of an injected
-variable or of a captured value, a bare `env`, `printenv` or `set`, and `cat`, `head`, `tail` or a
-plain `grep` on a `.env` file (`.env.example` is fine). Each refusal names what to run instead.
+`hooks/block-secret-print.py` (PreToolUse on Bash) refuses commands that would print a
+secret (bare `infisical secrets`/`export`, an uncaptured `secrets get`, `env`/`printenv`/`set`,
+echoing an injected value, reading a `.env` file) and names what to run instead.
 
-The `coduo` plugin registers it in `hooks/hooks.json` with `"onFailure": "block"`, so a crash
-refuses the call. A machine that runs this skill from the store instead (the plugin disabled)
-registers the same entry in `~/.claude/settings.json` under `hooks.PreToolUse`, matcher `Bash`:
+The `coduo` plugin registers it with `"onFailure": "block"`, so a crash refuses the call.
+Without the plugin, add the same entry to `~/.claude/settings.json` under
+`hooks.PreToolUse`, matcher `Bash`:
 
 ```json
 { "type": "command", "command": "python3 \"$HOME/.agents/skills/coduo-secret-paste/hooks/block-secret-print.py\"", "onFailure": "block" }
