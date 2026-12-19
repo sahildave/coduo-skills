@@ -1,7 +1,7 @@
 # Worked examples
 
-Two deep pricing runs, both decided. Read them before a fresh run: the method below was
-copied from Harbour to Atlas, and each run left a gap the next one should close.
+Two deep pricing runs, both decided. Atlas copied Harbour's method; each left a
+gap the next run should close.
 
 ## Harbour (decided 2026-10-06, ADR 0015)
 
@@ -14,18 +14,17 @@ Repo `harbour`, epic harbour#398.
 | Prototype | `docs/prototypes/pricing/` (`build-competitors.mjs` → `competitors.js`, `revenue.js`, `personas.js`, `pricing-models.js`, `lavish/report.html`) |
 | Decision | `docs/product/pricing/discussion.md`, `docs/adr/0015-final-plan-prices.md` |
 
-Produced: five pricing models debated down to the Board ladder; Pro $16, Ultimate $49, +$6
-per extra private Board.
+Produced: five pricing models debated down to the Board ladder; Pro $16, Ultimate
+$49, +$6 per extra private Board.
 
-Lessons:
+Gaps:
 
-- **The rival set's reason lived in a code comment.** `revenue.js` `MAJOR` names six rivals
-  and says why, but undated and with no revisit trigger. The 27 others have no row anywhere.
-- **Profiles and matrix drifted.** `feedvote.json` has no profile; `github.md` has no JSON.
-  A roster with Profile and Matrix columns shows this at a glance.
-- **Price rivals at the buyer's real setup.** Pricing every rival as one board showed an
-  agency $29 at Featurebase instead of $99 for 12 boards (`discussion.md`, "Rival prices
-  count boards").
+- The rival set's reason lived only in a code comment (`revenue.js` `MAJOR`, six
+  rivals, undated, no revisit trigger); the other 27 had no row anywhere.
+- Profiles and matrix drifted: `feedvote.json` has no profile, `github.md` no
+  JSON. The roster's Profile and Matrix columns show this at a glance.
+- Pricing every rival as one board showed an agency $29 at Featurebase instead
+  of $99 for 12 boards (`discussion.md`, "Rival prices count boards").
 
 ## Atlas (decided 2026-09-30, ADR 0027)
 
@@ -42,13 +41,12 @@ Repo `atlas-workspace`. Method copied from Harbour (`plan.md`).
 
 Produced: Free web, Pro $4.99 per person, Team $9.49 for 2 Seats then $4.49 a Seat.
 
-Lessons:
+What worked and what didn't:
 
-- **The brief made the matrix comparable.** One schema with `soloPrice` and `teamOf5Price`
-  let the calculator price every rival at the buyer's setup. Reuse it.
-- **Dropped models were logged; dropped rivals were not.** `plan.md` gives a reason for each
-  dropped model. The calculator prices 6 of 19 tools and `decision.md` says only "The owner
-  named" them. The later pain-point pass then covered 6 tools and never mentioned Huly. A
-  Not covered table in `plan.md` would have carried the reasons forward.
-- **Name a price anchor as one.** Tower is in `RIVALS` as the price of a paid Mac developer
-  tool, not as a rival. Say so in the roster's Group column.
+- The brief's one schema with `soloPrice` and `teamOf5Price` let the calculator
+  price every rival at the buyer's setup. Reuse it.
+- `plan.md` logged each dropped model but not dropped rivals: the calculator
+  prices 6 of 19 tools, `decision.md` says only "The owner named" them, and the
+  later pain-point pass never mentioned Huly.
+- Tower is in `RIVALS` as a price anchor (a paid Mac developer tool), not a
+  rival; the roster's Group column says so.

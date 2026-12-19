@@ -1,72 +1,47 @@
 # Scenario presets
 
-The machinery does not care what the notes are about. What changes per scenario
-is the **kind vocabulary**, what an **edge** means, and what the **spine**
-traces. Copy the closest block into `flow.json` and adjust.
+What changes per scenario is the kind vocabulary, what an edge means, and what
+the spine traces. Pick by the question being asked, not the artefact wanted
+(two people can both want "a roadmap" and need different maps). Copy the closest
+block into `flow.json` and adjust.
 
-Reach for the preset that matches the question being asked, not the artefact
-being produced — two people can both want "a roadmap" and need different maps.
-
-## First: a kind is a **noun**, never a lifecycle state
-
-This is the mistake every vocabulary makes, and it is invisible until something
-contradicts itself on screen. Four fields, four different questions:
+## A kind is a noun, never a lifecycle state
 
 | Field | Answers | Example values |
 |---|---|---|
-| `kind` | **What is this note about?** A noun. | screen, decision, epic, concept |
+| `kind` | What is this note about? A noun. | screen, decision, epic, concept |
 | `status` | How settled is the thinking? | open, proposed, validated, decided |
-| `epics` | Which tracker epics have landed on this card? | `[68, 91]` — the map reads their state |
+| `epics` | Which tracker epics have landed on this card? | `[68, 91]`, the map reads their state |
 | `executor` | Who has to be present? | unattended, human, mixed |
 
-**The test: can the same note keep this value for its whole life?** A note about
-the Settings screen is a `screen` before it exists, while it is being built, and
-after it ships. That is a kind. "Not built" and "Shipped" are true only for a
-stretch — they are the *same note* at two moments — so they are lifecycle, and
-lifecycle belongs on the other three axes, which the card already renders: a
-tick when the epic closed, a dim under **Dim what is built**, a hatched Gantt
-bar when no epic exists.
+The test: can the same note keep this value for its whole life? A Settings
+screen is a `screen` before, during and after it ships. "Not built" and
+"Shipped" are the same note at two moments, so they are lifecycle and belong on
+the other axes, which the card already renders (tick, dim, hatched bar). A `gap`
+card whose epic closed is drawn red and dimmed as built at once; `check_flow.py`
+warns, and the fix is to move lifecycle out of the kind, not to add a "Shipped"
+kind beside it. On a map about what is not built yet, get the red from the data:
+an empty `epics` list is what hatches the bar and outlines the card.
 
-Put lifecycle in `kind` and you get a card that contradicts itself. A note
-marked `gap` / "Not built" whose epic has closed is drawn red for *not built*
-and dimmed as *built*, at the same time, and a reader has no way to tell which
-is current. `check_flow.py` warns on exactly this, and the remedy is always to
-move the lifecycle out of the kind rather than to add a second lifecycle kind
-beside it — "Shipped" as a kind is the same error wearing the opposite label.
+## Lanes are depth slots
 
-The pull is strongest on a map whose *point* is what has not been built yet,
-because a red "missing" card is the thing you want seen from across the room.
-Get it from the data instead: an empty `epics` list is what makes a Gantt bar hatch, and it
-is the same fact.
-
-## Lanes are depth slots, not narrative acts
-
-`build_flow.py` lays cards out strictly by **dependency depth**: lane 1 holds
-every note with no `depends_on`, lane 2 holds everything depending only on lane
-1, and so on. A lane name therefore has to describe *what being that far down
-the chain means*, because you cannot put a card in a lane by choosing to.
-
-Count before you name. An honest evidence → implication → constraint → open
-question → decision → action chain is six layers, so four lane names leave the
-last two blank and the checker warns. When a name and a depth disagree, the
-depth wins — so either rename the lane or add the intermediate note that makes
-the depth real.
+Cards are laid out by dependency depth, so a lane name must describe what being
+that far down the chain means; you cannot place a card in a lane by choice.
+Count layers before naming: evidence → implication → constraint → open question
+→ decision → action is six, and four names leave two lanes blank (the checker
+warns). When name and depth disagree, rename the lane or add the intermediate
+note.
 
 ## Soft constraints are not edges
 
-"Ops would prefer S3 before the billing split" is a preference, not a
-dependency. Drawing it as an edge makes it look date-moving, and a reader
-planning around it loses parallelism that was never actually blocked.
-
-Put a soft constraint in the note body and, if it deserves to be visible, in
-`facts`. Reserve edges for "this could not happen without that." The cost of
-being loose here is a critical path that is wrong in the direction that makes
-you slower.
+"Ops would prefer S3 before the billing split" is a preference. Drawn as an
+edge it looks date-moving and costs parallelism that was never blocked. Put it
+in the body, or in `facts` if it should be visible.
 
 ## Idea validation / strategy
 
-An edge means *this conclusion rests on that evidence*. The spine is the
-argument's critical path.
+Edge: this conclusion rests on that evidence. Spine: the argument's critical
+path.
 
 ```json
 "kinds": {
@@ -80,17 +55,13 @@ argument's critical path.
           "OPEN QUESTIONS", "DECISIONS", "EXECUTE"]
 ```
 
-Keep `finding` and `decision` apart even when it feels pedantic. A reader needs
-to know which claims are load-bearing evidence and which are choices someone
-made — that is the difference between arguing with the data and arguing with
-the judgement.
+Keep `finding` and `decision` apart, so a reader can tell evidence from
+judgement.
 
 ## User-flow mapping
 
-An edge means *this screen leads to that one*. The spine is the happy path.
-Because layout follows depth, a lane name here doubles as a stage of the
-journey only when the graph really is that linear — check the depth before
-committing to the names.
+Edge: this screen leads to that one. Spine: the happy path. Lane names double as
+journey stages only when the graph really is that linear.
 
 ```json
 "kinds": {
@@ -105,20 +76,14 @@ committing to the names.
 "spineLabel": "Happy path"
 ```
 
-Every `decision` node needs its branches to actually leave it. A flow whose
-only drawn path is the happy one is the flow you already knew.
-
-Real flows loop — a free tier that offers an upgrade, a retry after a failure.
-Use `loops_to: [id]` for a return path: it is drawn as a dashed back edge and
-kept out of the layering, so it neither trips the cycle check nor forces you to
-leave a real path undrawn. A `recovery` with no way out is a dead end, and
-leaving it a childless leaf is how the map says so.
+Every `decision` node needs its branches drawn. Use `loops_to: [id]` for return
+paths (upgrade from a free tier, retry after failure). A `recovery` with no way
+out stays a childless leaf, which is how the map shows a dead end.
 
 ## Multi-epic planning
 
-An edge means *that has to land before this can start*. The spine is the
-critical path in the project-management sense, and it is the whole point —
-it is what tells you which slip moves the date.
+Edge: that has to land before this can start. Spine: the critical path, the one
+that tells you which slip moves the date. Name lanes for when work can start.
 
 ```json
 "kinds": {
@@ -137,31 +102,12 @@ it is what tells you which slip moves the date.
 "spineLabel": "Critical path"
 ```
 
-Name these lanes for *when work can start*, since that is what dependency depth
-means in a plan. Resist journey-style names here — depth is a schedule fact.
+No "Shipped" kind: shipping is `status: validated` plus a closed epic in
+`epics`. Use `facts` for size, target, ticket count, and `executor` for who can
+do it. For a solo developer running agents, executor is the better sort key:
+dependency says what is possible, executor says what can start tonight.
 
-**There is deliberately no "Shipped" kind here**, though earlier versions of this
-preset had one. An epic that ships is still an epic; shipping is `status:
-validated` and a closed epic in its `epics` list, and the card renders both — a green tick, a
-green Gantt bar, and dimming under the built switch. A `done` kind beside
-`epic` splits one thing across two colours and guarantees that half the map is
-mislabelled the day nobody updates it.
-
-Use `facts` for the numbers a planning reader wants without opening anything:
-size, target, the ticket count. Use `status` for where each epic actually is,
-and **`executor` for who can do it** — `unattended`, `human` or `mixed`.
-
-For a solo developer running agents, executor is a more useful sort key than
-dependency depth, because dependency tells you what is *possible* and executor
-tells you what can *start tonight*. Sorting by dependency alone front-loads
-whatever needs credentials and leaves every agent idle behind it. Before you
-mark an epic `human`, look for its unattended half: a seam, a mock, a stubbed
-interface. Most human-gated epics have one, and building it first both fills the
-agent window and shortens the human sitting when it comes.
-
-This is the scenario the **Gantt** exists for. Add a `timeline` to `flow.json`
-and give each epic a `start` and `length`, and the map's "what blocks what"
-gains a "when" underneath it:
+Add a `timeline` and give each epic `start` and `length`:
 
 ```json
 "timeline": {
@@ -171,13 +117,13 @@ gains a "when" underneath it:
 }
 ```
 
-Shade the stretch where people are away. A plan usually breaks on a calendar
-collision rather than on an estimate, and the band is what makes that visible.
+Shade the stretch where people are away; plans usually break on a calendar
+collision, not an estimate.
 
 ## Wayfinder / orientation
 
-For someone new to a system, a codebase, or a domain. An edge means *understand
-that before this makes sense*, so the graph doubles as a reading order.
+Edge: understand that before this makes sense, so the graph is a reading order.
+Spine: the shortest honest path from nothing to productive.
 
 ```json
 "kinds": {
@@ -191,28 +137,14 @@ that before this makes sense*, so the graph doubles as a reading order.
 "spineLabel": "Read this first"
 ```
 
-The spine is the shortest honest path from nothing to productive. A `gotcha`
-earns a card when it cost someone real time — that is the knowledge that never
-survives in a codebase otherwise.
+A `gotcha` earns a card when it cost someone real time.
 
 ## Rolling your own
 
-Pick four to six kinds. Fewer and the map says nothing; more and the legend
-stops being readable and the colours stop meaning anything. Reserve `danger`
-for the thing you want a reader to see from across the room.
-
-Then read the list back and apply the noun test above to every entry. If a kind
-would stop being true once the work lands — `todo`, `gap`, `missing`, `done`,
-`shipped`, `wip` — it is a status, and it will eventually be drawn contradicting
-the tick beside it.
-
-Two kinds must never share a `tone`. The legend is a colour key; two swatches of
-one colour with different labels stops it keying anything, and it reads as a
-rendering fault rather than as a decision.
-
-**If your notes carry `epics:`, leave `danger` out of the vocabulary entirely.**
-The map spends red on the state it derives — scheduled work with no epic gets a
-dashed red outline over its kind's fill, matching the hatched Gantt bar — and a
-red *kind* beside it puts two unrelated claims in one colour. The user-flow
-preset's `recovery` is the case to watch: on a map that also tracks epics, move
-it to `sheet` or `state`.
+- Four to six kinds. Apply the noun test to each: `todo`, `gap`, `missing`,
+  `done`, `shipped`, `wip` are statuses.
+- No two kinds share a `tone`; the legend is a colour key.
+- Reserve `danger` for what a reader must see from across the room, and leave it
+  out entirely when notes carry `epics:` (the map spends red on derived
+  no-epic state). On such a map, move the user-flow preset's `recovery` to
+  `sheet` or `state`.

@@ -6,12 +6,10 @@ disable-model-invocation: true
 
 # Coduo Jev
 
-The request arrives as "put Jev in front of X". Two jobs: decide whether X is a
+The request arrives as "put Jev in front of X". Decide whether X is a
 Jev-shaped decision at all, and if it is, cut it into the smallest questions that
-answer it. One wide question is how this model loses to a regex.
-
-Stay adversarial the whole way. The user is enthusiastic and arrived from a
-thread, so the first move is refusal and the strongest deliverable is often a
+answer it; one wide question is how this model loses to a regex. Stay
+adversarial: the first move is refusal, and the best deliverable is often a
 smaller integration than the one asked for.
 
 ## What Jev is
@@ -31,10 +29,9 @@ measurably bad at. `https://docs.typesafe.ai/llms.txt` indexes everything.
 
 ## Step 1 — Try to kill it
 
-Five tests. Run all five against the request as stated, and write a verdict for
-each that cites the artifact in the user's own system that settles it — the file,
-the table, the endpoint, the existing prompt. A verdict resting on a guess about
-their system is not a verdict; go read the thing or ask.
+Run five tests against the request and write a verdict for each that cites the
+artifact in the user's system that settles it (the file, table, endpoint,
+existing prompt). No guessing about their system: read it or ask.
 
 - **It writes.** The output is prose, code, a summary, a commit message. Jev
   emits no text, so no version of this works.
@@ -50,14 +47,11 @@ their system is not a verdict; go read the thing or ask.
 - **Irreversible and unsupervised.** Deletion, a payment, a force-push, a
   published post. A 0.85 threshold is a policy, not a safety net.
 
-Most requests are several decisions wearing one sentence, and they routinely die
-in half: split the request into its parts and run the five tests on each part
-separately. A part that fails gets one sentence saying which test killed it and
-the nearest thing that does work.
-
-Everything still standing is Jev-shaped. Read [`WORKED-EXAMPLE.md`](WORKED-EXAMPLE.md)
-for one such request carried end to end, including the half of it that was
-refused.
+Most requests are several decisions in one sentence: split them and test each
+part. A part that fails gets one sentence naming the test that killed it and the
+nearest thing that does work. What survives is Jev-shaped.
+[`WORKED-EXAMPLE.md`](WORKED-EXAMPLE.md) carries one request end to end,
+including the half that was refused.
 
 ## Step 2 — Name the position
 
@@ -82,8 +76,7 @@ front of, and what happens on each branch out of it.
 
 ## Step 3 — Split the question
 
-This is the lever. Ask Jev for the final answer alone and you get the one thing
-it is worst at.
+Asking Jev for the final answer alone gets the thing it is worst at.
 
 1. Write the wide question the user was about to ask.
 2. Write what a competent person checks *before* answering it. Usually four to
@@ -93,9 +86,8 @@ it is worst at.
    latency over a fan-out of two.
 4. Combine them in your own code, with your own weights and your own threshold.
 
-**Code owns the verdict. Jev supplies the observations.** Fan out speculatively
-while you are at it — output tokens are free and the state is ingested once, so
-questions you may throw away cost close to nothing.
+**Code owns the verdict; Jev supplies the observations.** Fan out
+speculatively: output tokens are free and the state is ingested once.
 
 Step 3 is done when every question could be answered by someone shown only the
 `state` and that one question — no question waiting on another's answer.
@@ -154,12 +146,9 @@ Ship it in **shadow** before it decides anything.
 Three measurements before any number in the design is believed:
 
 - **Reorder the options and diff the buckets.** TypeSafe documents System One as
-  self-consistent across *repeated* evaluations of the same request. That is a
-  different property from invariance to how the options are ordered, and the
-  second one is not promised. Measured on this machine, 20 Sep 2026: reversing
-  the option order of a Choice over six roles moved 5 skills of 116 across a
-  bucket boundary, and every one of them sat within 0.05 of the threshold. Run
-  it both ways and treat the skills that move as unsettled, not as answers.
+  self-consistent across *repeated* evaluations, not as invariant to option
+  order (the worked example's reorder moved 5 of 116 items, all within 0.05 of
+  a threshold). Run it both ways and treat what moves as unsettled.
 - **Re-ask in a second shape.** Send the same decision as its negation, or as a
   Choice instead of a Noul, and diff. Jev guarantees no arithmetic identity
   between separately worded questions, so a pair that disagrees is telling you
@@ -173,19 +162,11 @@ line, and each threshold traces back to one of those three measurements.
 
 ## Step 7 — Hand back
 
-Deliver, in this order: the position; the question list; the combining rule; the
-thresholds; the fallback; the shadow plan. Name the file each piece lands in.
+Deliver, in this order, naming the file each piece lands in: the parts killed
+in Step 1 (test and alternative); the position; the questions in full; the
+combining rule; the thresholds; the fallback; the shadow plan.
 
-The hand-back is finished only when all of this holds, item by item:
-
-- Every part killed in Step 1 is listed with the test that killed it and the
-  alternative that works.
-- Every question appears with its type, full `instructions` and full `criteria`.
-- Every Choice option and every Score level maps to a named branch in the
-  caller's code.
-- Every threshold names the action it gates and the cost of undoing that action.
-- The fallback path says what runs when Jev returns 429 or 529, when the key is
+- The fallback says what runs when Jev returns 429 or 529, when the key is
   missing, and when confidence lands under every threshold.
-- The shadow table's columns are listed and the kill switch is identified.
-- Anything you could not settle is written as an open question naming the
-  artifact that would settle it, rather than being answered by assumption.
+- Anything unsettled is an open question naming the artifact that would settle
+  it, not an assumption.

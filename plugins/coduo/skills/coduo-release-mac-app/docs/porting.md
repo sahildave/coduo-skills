@@ -54,7 +54,7 @@ The product path needs `DEVELOPER_ID_G2_SHA1` and `SPARKLE_ED_PRIVATE_KEY`, plus
 
 ## 4. Replace the script with the shim
 
-Copy `templates/release-mac.sh` from this skill over the app's `scripts/release-mac.sh`, byte for byte, and keep it executable. It refuses a `skill_ref` that is not a 40-hex SHA, shallow-fetches that commit into `~/.cache/coduo-release/<ref>`, and runs the script there once the copy's HEAD matches. `CODUO_RELEASE_MAC=<path to release-mac>` runs another copy instead and says so in one line.
+Copy `templates/release-mac.sh` from this skill over the app's `scripts/release-mac.sh`, byte for byte, and keep it executable. It shallow-fetches `skill_ref` into `~/.cache/coduo-release/<ref>` and runs the script there. `CODUO_RELEASE_MAC=<path to release-mac>` runs another copy instead.
 
 ## 5. Delete what the skill now covers
 
@@ -73,7 +73,7 @@ Take Stickies' `docs/release.md` and change the app name, the repo and the secre
 
 1. Run the skill's test: `bash <skill>/scripts/release-mac.test.sh`. It ends `all guards hold`.
 2. Run the app's `defaultChecks` from `.afk-setup/config.yaml`.
-3. Commit and push the branch, then run `scripts/release-mac.sh --local --dry-run` from a clean tree. It builds, notarizes and signs the feed, then stops with `--dry-run: nothing published`. It never creates a release.
+3. Commit and push the branch, then run `scripts/release-mac.sh --local --dry-run` from a clean tree. It ends `--dry-run: nothing published`.
 
 ## 8. Opt into the cloud
 
@@ -82,7 +82,7 @@ The repo must be under the `Coduo-Studio` org, where Depot and the Infisical OID
 1. Add `"cloud": {}` to `release/mac.json`.
 2. Copy `templates/release-mac.yml` to `.github/workflows/release-mac.yml`.
 
-Then hand the owner these one-time steps; an agent cannot do them:
+Then hand the owner these one-time steps (an agent cannot do them):
 
 1. Install Depot's GitHub app on the repo (Depot dashboard > GitHub > repository access).
 2. In Infisical, let the OIDC machine identity trust the repo's release tags only: subject `repo:Coduo-Studio@310535505/<repo>@<repo id>:ref:refs/tags/release-mac/depot/*`, where `<repo id>` is `gh api repos/Coduo-Studio/<repo> --jq .id`. GitHub sends the owner and repo with their numeric ids, so a subject without them never matches. A wider subject lets any branch's workflow read the signing secrets. Set the repo variable `INFISICAL_IDENTITY_ID` to that identity: the workflow passes it to `infisical login`, and an unset one fails with `please provide machine-identity-id flag`.

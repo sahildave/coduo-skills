@@ -1,10 +1,8 @@
 # Jev API shape
 
-Reference for writing the call. The [live docs](https://docs.typesafe.ai/api.md)
-are the source of truth: WebFetch is off here, so read a page with
-`curl -sL "<url>.md"`. Read them for anything not here, and always before
-quoting a rate limit, a price or a context budget — those move without notice
-and are pinned to a model version.
+The [live docs](https://docs.typesafe.ai/api.md) are the source of truth (read
+with `curl -sL`). Check them before quoting a rate limit, price or context
+budget: those move without notice and are pinned to a model version.
 
 ## Request
 

@@ -1,6 +1,6 @@
 ---
 name: coduo-mac-drag
-description: Drive a real cross-app drag-and-drop on macOS with the real mouse, e.g. pick up a link in Safari and drop it on another app's window. Use only to verify a Mac app's drop target, notch or drop-zone UI, or any drag between two apps — the one Mac UI check Atlas cannot do. Every other Mac UI check (clicks, hover, pointer moves, window drags, screenshots) goes to Atlas so the owner's mouse stays free. In-app drags belong to XCUITest or snapshot tests instead.
+description: Drive a real cross-app drag-and-drop on macOS with the real mouse (e.g. a Safari link onto another app's window). Use only to verify a Mac app's drop target, notch or drop-zone UI, or any drag between two apps, the one Mac UI check Atlas cannot do. Other Mac UI checks go to Atlas; in-app drags to XCUITest or snapshot tests.
 ---
 
 # coduo-mac-drag
@@ -9,14 +9,12 @@ description: Drive a real cross-app drag-and-drop on macOS with the real mouse, 
 
 ## Atlas first
 
-If `atlas doctor` reports `ready`, do every Mac UI check you can in Atlas's hidden helper login (the `atlas` skill): open the build with `atlas open`, then `atlas move`, `click`, `drag`, `key` and `screenshot`. It never touches the owner's pointer, so it is safe in an AFK lane. `atlas move` posts real moves: a global `NSEvent` mouse monitor sees them, so screen-edge and hot-corner triggers are testable there (measured 2026-11-12: an edge-dwell trigger opened, closed on Escape, and reopened on a second move).
-
-Atlas cannot start a drag-and-drop between apps: its docs say macOS begins one only from a real mouse, and `atlas drag` only moves windows, sliders and text selections. That drop is what this skill is for. Everything below takes over the real mouse.
+If `atlas doctor` reports `ready`, do every other Mac UI check in Atlas's hidden helper login (the `atlas` skill: `atlas open`, `move`, `click`, `drag`, `key`, `screenshot`). It never touches the owner's pointer, so it is AFK-safe, and its moves reach a global `NSEvent` monitor, so screen-edge and hot-corner triggers are testable there. `atlas drag` only moves windows, sliders and text selections; macOS starts a cross-app drag only from a real mouse, which is what this skill drives.
 
 ## Before you drag
 
-- **The drag takes over the real mouse** for 2 to 4 seconds. If a human is at the desk, tell them before each run to take their hand off the mouse. `macdrag` aborts and releases the button if the cursor moves under it, which is what a human nudge looks like.
-- **Human desk only, one drag per machine.** Run it in an interactive session, or on a Mac dedicated to the run. An AFK lane on a shared Mac would move the owner's cursor mid-work. `macdrag` holds a lock, so a second drag on the same machine exits 4.
+- **The drag takes over the real mouse** for 2 to 4 seconds. If a human is at the desk, tell them before each run to take their hand off it; `macdrag` aborts (exit 2) if the cursor moves under it. Wait for an idle desk and rerun.
+- **Interactive session or a dedicated Mac only**, never an AFK lane on a shared Mac. A lock makes a second drag on the same machine exit 4.
 - **Coordinates** are global display points, origin at the top-left of the main display (the one with the menu bar), y down. A secondary display can sit at negative x or y. `macdrag displays` prints every display's bounds; `macdrag window <App>` prints a window's bounds and center in the same space.
 
 ## Build and check
@@ -71,13 +69,12 @@ To check the driver itself, `"$B/droptarget" 200 200` opens a window that logs e
 
 Exit codes: 0 released, 1 usage or no window, 2 safety abort (wrong window on top at the start, or the real mouse moved), 3 Accessibility, 4 another drag is running.
 
-## What the prototype found
+## Gotchas
 
 - **The wiggle.** Safari (WebKit) only starts a drag session after a press followed by small movement. `macdrag` holds 400 ms, then posts 12 two-point dragged steps before travelling. A jump straight from the press to the target reads as a click: Safari follows the link and the page under the next attempt is no longer the link page. After any failed drag, reload the source page before retrying.
 - **Mouse-up vs `performDragOperation` is a race.** The target's `performDragOperation` sometimes logs before the driver's `released at`, sometimes after. Tests and log checks must accept both orders; match on the log lines, never on their order relative to the release.
 - **Floating windows count.** The safety check looks at every app-level window (normal, floating, panels), so an always-on-top overlay over the start point aborts the drag. Move it, or pick a `--grip` clear of it.
-- **A hand on the mouse aborts the run.** On 6 Oct 2026 two verification drags exited 2 because the owner was using the mouse on the other display. That is the guard working; wait for an idle desk and rerun.
 
-## Why not an existing tool
+## Alternatives
 
-Measured on 6 Oct 2026, Safari link onto the bundled drop target: `cliclick` 5.1 dropped 2 of 11 (`dd:`/`dm:`/`du:`, with or without a scripted wiggle). Peekaboo 4.5 `drag` dropped 7 of 7, but it is a 75 MB install needing macOS 15, and has no hold before release, mid-hover screenshot, waypoints or start-window safety check. Atlas cannot start a cross-app drop (see Atlas first). `agent-device` keeps gestures inside the session app's window, and XCUITest's `press(forDuration:thenDragTo:)` needs a UI-test target in the app under test. If Peekaboo is already installed, `peekaboo drag --from x,y --to x,y --duration 1500 --foreground` works for a plain straight drag.
+`cliclick` drops unreliably (2 of 11 measured); `agent-device` stays inside one app's window. If Peekaboo is already installed, `peekaboo drag --from x,y --to x,y --duration 1500 --foreground` works for a plain straight drag (no hold, waypoints, mid-hover shot or safety check).
