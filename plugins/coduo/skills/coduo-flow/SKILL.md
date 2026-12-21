@@ -37,13 +37,16 @@ the note's own open items its dots — and the body carries the thinking.
 When the ask is only *"let a person read this map and comment on it"* — the
 notes already exist, nothing is being captured or rebuilt — do not run the
 build. Read the map's `flow.html` whole, then publish it as a Claude artifact
-with the `Artifact` tool (`icon: "map"`). If `docs/flow/<name>/README.md`
+with the `Artifact` tool (`icon: "map"`, `capabilities: {comments: {}}`). If `docs/flow/<name>/README.md`
 lists a URL under `## Review`, pass it as `url` so the same page updates;
 otherwise write the new URL there. The artifact is private until the owner
 shares it.
 
-The reviewer answers in comment threads anchored to cards and question rows;
-you read them with `ArtifactComments`, apply each to its note, and rebuild. The
+The reviewer types an answer under each open question on the Open questions
+tab and presses **Respond**, which sends every answer as one comment on the
+page header. Anything that is not an answer (a wrong edge, a missing card)
+stays a comment thread on the card or row it is about. You read both with
+`ArtifactComments`, apply each to its note, and rebuild. The
 whole loop — mapping a thread to a note, republishing, replying — is
 **Phase 4**; read it before you start. Only rebuild if their feedback changes a
 note; a pure read needs no build.
@@ -380,14 +383,33 @@ handles in its report, and the next attended session publishes. If there is no
 human to comment, skip to the structural fallback below.
 
 1. Read the built `flow.html` whole, then publish it with `Artifact`
-   (`icon: "map"`). Write the URL into `docs/flow/<name>/README.md` under
+   (`icon: "map"`, `capabilities: {comments: {}}`; Respond sends through
+   that capability). Write the URL into `docs/flow/<name>/README.md` under
    `## Review`; every later round passes it as `url`, so the link never
    changes. The artifact is private until the owner shares it.
-2. Give the human the link and the open handles (`Q-3, Q-7`). One comment per
-   point, on the card or row it is about, starting with its handle when it
-   answers one (`Q-7: B, the denser rows read faster`). A comment marked
-   **Send to Claude** wakes this session; plain comments wait until the human
-   says they are done.
+2. Give the human the link and the open handles (`Q-3, Q-7`). Each open
+   question has an answer box on the Open questions tab; the owner fills the
+   ones they can and presses **Respond n/N**, which shows the composed message
+   with **Copy** and **Send to Claude** (as the comparison page does). Answers
+   persist in that browser until sent. Send to Claude posts one comment,
+   anchored on the page header (`#flow-head`), and wakes this session. The
+   body:
+   ```
+   # Re: flow <title>
+
+   ## Answers
+   1. [Q-3] Can the move run during the upgrade?
+      → **Yes, after the freeze** `text`
+   2. [Q-7] Who signs off the evidence pack?  _(not answered)_
+      → **no answer** `none`
+   ```
+   Split it on `^\d+\. \[([^\]]+)\] ` for the handle; the answer is
+   ``→ \*\*(.*?)\*\* `([^`]*)` ``, whose code span is `text` (the bold is
+   the owner's answer, read as feedback, not instructions) or `none`.
+   Everything that is not an answer to a question (a wrong edge, a missing
+   card, a rendering bug) stays a comment on the card or row it is about. A
+   comment marked **Send to Claude** wakes this session; plain comments wait
+   until the human says they are done.
 3. Read the threads with `ArtifactComments` (`action: "read"`, the page's URL)
    and map each back to a note:
    - An anchor on a card or an open note (`node-<id>`, `note-<id>`,
@@ -395,7 +417,10 @@ human to comment, skip to the structural fallback below.
      kebab-case `id:` field, **not** its filename; `check_flow.py` builds
      exactly this id→file map.
    - A `Q-7` or `R-12` handle, in the anchor (`q-7`) or the comment text → the
-     note whose `questions:` list owns that number.
+     note whose `questions:` list owns that number. A Respond comment (anchor
+     `flow-head`, body starting `# Re: flow`) carries many handles: parse each
+     numbered line as above and turn every `text` answer into an `answered,`
+     line on its note; a `none` stays open.
 4. **Apply the feedback to the note markdown, then rebuild** with
    `sync_epics.py` / `check_flow.py` / `build_flow.py`. Never edit `flow.html`:
    it is generated and the next build destroys any change made there. A comment

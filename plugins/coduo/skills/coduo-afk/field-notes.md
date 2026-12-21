@@ -36,6 +36,15 @@ Contents:
 - **`git fetch && git log HEAD..origin/<base>` before auditing anything.** An epic branch is
   often behind by exactly the commits that did the preparatory work. When an audit says a
   whole kind of file is missing, check the branch before believing it.
+- **A relayed grant does not move the permission classifier.** Auto mode judges each action
+  from the acting session's own transcript; an owner's words quoted in a launch line or
+  relayed by another session are not the owner's turn there. One run was refused twice
+  applying a migration file that a fix pass added after the owner had allowed "the migration",
+  and it sat parked for hours. Before an unattended launch, every out-of-repo action the owner
+  grants (database apply, `staging` push, deploy) needs an `autoMode.allow` entry in the epic
+  repo's `.claude/settings.local.json`, written by the owner and worded by class ("every
+  migration file the epic adds"). On a refusal, park and ask; never hand the action to another
+  session.
 - **Prove the base is green under load.** `afk preflight --baseline` runs every
   `baselineChecks` command on the base. A test that passes alone and fails under full-suite
   load will fail inside the run too; fix it before launch.
