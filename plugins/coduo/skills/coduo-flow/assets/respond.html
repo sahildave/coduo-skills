@@ -16,13 +16,19 @@ const KEY = "flow:" + TITLE;
 /* Answers survive a reload in this browser only; the page works without storage. */
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch { saved = {}; }
-for (const i of inputs) i.value = saved[i.dataset.q] || "";
+const questionText = (i) => i.closest("li").querySelector(".txt").textContent.trim();
+const savedKey = (i) => JSON.stringify([i.closest("li").querySelector(".src [data-note]").dataset.note, questionText(i)]);
+for (const i of inputs) i.value = saved[savedKey(i)] || "";
 
-const answers = () => inputs.map((i) => ({ handle: i.dataset.q,
-  question: i.closest("li").querySelector(".txt").textContent.trim(), text: i.value.trim() }));
+const answers = () => inputs.map((i) => ({ handle: i.dataset.q, key: savedKey(i),
+  question: questionText(i), text: i.value.trim() }));
+let sent = {};
 const save = () => {
-  const o = {}; for (const a of answers()) if (a.text) o[a.handle] = a.text;
-  try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* storage off */ }
+  const o = {}; for (const a of answers()) if (a.text && a.text !== sent[a.key]) o[a.key] = a.text;
+  try {
+    if (Object.keys(o).length) localStorage.setItem(KEY, JSON.stringify(o));
+    else localStorage.removeItem(KEY);
+  } catch { /* storage off */ }
 };
 const drawCount = () => {
   const n = answers().filter((a) => a.text).length;
@@ -74,7 +80,10 @@ send.addEventListener("click", async () => {
   send.disabled = true; say("Sending…");
   try {
     const anchor = await c.anchorFor($("#flow-head"));
+    const sending = Object.fromEntries(answers().map((a) => [a.key, a.text]));
     await c.sendToClaude({ anchor, text: body() });
+    sent = sending;
+    save();
     say("Sent. Claude replies in the comments on the page header.");
   } catch (e) {
     const code = e?.code;

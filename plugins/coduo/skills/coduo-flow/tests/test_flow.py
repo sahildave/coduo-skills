@@ -10,6 +10,7 @@ cross-note links, and flows that loop back.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -213,6 +214,83 @@ class TestRespond(Flow):
         html = self.build_with(["answered: Shut one? Yes."])
         self.assertNotIn('id="respond"', html)
         self.assertNotIn('id="sheet"', html)
+
+
+RESPOND_PAGE = r"""
+const { script, title, rows, store, type, send } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const element = (more) => ({ textContent: "", value: "", disabled: false, on: {},
+  addEventListener(name, run) { this.on[name] = run; }, showModal() {}, close() {}, ...more });
+const inputs = rows.map((r) => {
+  const parts = { ".txt": { textContent: r.text }, ".src [data-note]": { dataset: { note: r.note } } };
+  return element({ dataset: { q: r.ref }, closest: () => ({ querySelector: (s) => parts[s] }) });
+});
+const found = { "#flow-head h1": element({ textContent: title }) };
+globalThis.document = { querySelector: (s) => (found[s] ??= element()), querySelectorAll: () => inputs };
+globalThis.localStorage = { getItem: (k) => store[k] ?? null,
+  setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
+let posted = null;
+const comments = { canSendToClaude: async () => "available", anchorFor: async () => ({}),
+  sendToClaude: async ({ text }) => { if (send === "fail") throw { code: "rate_limited" }; posted = text; } };
+globalThis.window = { claude: { use: async () => comments } };
+(async () => {
+  (0, eval)(script);
+  const shown = Object.fromEntries(inputs.map((i) => [i.dataset.q, i.value]));
+  for (const i of inputs) if (i.dataset.q in type) { i.value = type[i.dataset.q]; i.on.input(); }
+  if (send) { await found["#respond"].on.click(); await found["#r-send"].on.click(); }
+  console.log(JSON.stringify({ shown, store, posted, state: document.querySelector("#r-state").textContent }));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's script")
+class TestRespondSavedAnswers(Flow):
+    """The page's own script, run in Node on a stubbed DOM: a saved answer
+    belongs to its question, and lasts until it is sent."""
+
+    def open_page(self, a, b, store, type={}, send=None):
+        self.config()
+        for name, nid, questions in (("01-a.md", "a", a), ("02-b.md", "b", b)):
+            self.write(name, note(nid, nid.upper(), extra="questions:\n%s" % "".join(
+                '  - "code: %s"\n' % q for q in questions) if questions else ""))
+        built = self.build()
+        self.assertEqual(built.returncode, 0, built.stderr)
+        html = self.html()
+        tab = html[html.index('id="tab-questions"'):]
+        rows = [{"text": text, "note": nid, "ref": ref} for text, nid, ref in re.findall(
+            r'<p class="txt">([^<]*)</p><p class="src">.*?data-note="([^"]*)".*?class="qa"[^>]*data-q="([^"]*)"', tab)]
+        self.assertEqual(len(rows), len(a) + len(b))
+        script = html[html.index('<dialog id="sheet"'):].split("<script>")[1].split("</script>")[0]
+        run = subprocess.run(["node", "-e", RESPOND_PAGE], capture_output=True, text=True, input=json.dumps(
+            {"script": script, "title": "T", "rows": rows, "store": store, "type": type, "send": send}))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_a_renumbered_question_keeps_its_own_answer(self):
+        store = self.open_page([], ["Which price?"], {}, type={"Q-1": "Nine dollars"})["store"]
+        page = self.open_page(["Which name?"], ["Which price?"], store, send="ok")
+        self.assertEqual(page["shown"], {"Q-1": "", "Q-2": "Nine dollars"})
+        self.assertIn("1. [Q-1] Which name?  _(not answered)_", page["posted"])
+        self.assertIn("2. [Q-2] Which price?\n   \u2192 **Nine dollars**", page["posted"])
+
+    def test_a_reworded_question_starts_empty(self):
+        store = self.open_page([], ["Which price?"], {}, type={"Q-1": "Nine dollars"})["store"]
+        self.assertEqual(self.open_page([], ["Which currency?"], store)["shown"], {"Q-1": ""})
+
+    def test_the_same_words_in_two_notes_are_two_questions(self):
+        store = self.open_page([], ["Who owns it?"], {}, type={"Q-1": "Design"})["store"]
+        page = self.open_page(["Who owns it?"], ["Who owns it?"], store)
+        self.assertEqual(page["shown"], {"Q-1": "", "Q-2": "Design"})
+
+    def test_a_good_send_clears_the_saved_answers(self):
+        page = self.open_page([], ["Which price?"], {}, type={"Q-1": "Nine dollars"}, send="ok")
+        self.assertIn("**Nine dollars**", page["posted"])
+        self.assertEqual(page["store"], {})
+        self.assertEqual(self.open_page([], ["Which price?"], page["store"])["shown"], {"Q-1": ""})
+
+    def test_a_failed_send_keeps_the_saved_answers(self):
+        page = self.open_page([], ["Which price?"], {}, type={"Q-1": "Nine dollars"}, send="fail")
+        self.assertIn("Not sent", page["state"])
+        self.assertEqual(self.open_page([], ["Which price?"], page["store"])["shown"], {"Q-1": "Nine dollars"})
 
 
 class TestMarkdown(unittest.TestCase):
