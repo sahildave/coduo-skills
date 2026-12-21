@@ -27,7 +27,7 @@ This repo is a Claude Code plugin marketplace with two plugins:
 
 | Plugin | What it is |
 |---|---|
-| `coduo` | The 33 skills below, hosted here |
+| `coduo` | The 32 skills below, hosted here |
 | `mattpocock-skills` | Uses as base [Matt Pocock's engineering skills](https://github.com/mattpocock/skills), installed from upstream. `coduo-epic`, `coduo-tickets` and `coduo-implement` wrap his `to-spec`, `to-tickets` and `implement`, and the coduo-afk closeout review runs his `code-review`. Revondered to allow agents allow model invocation |
 
 ## Install
@@ -76,7 +76,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 
 - `coduo-implement` — implement a spec or tickets with fidelity checks: experience criteria first, every stub finished or ticketed, verification shown, not described.
 - `coduo-no-comments` — prune the comments a change adds, and turn the ones hiding a workaround or a policy into code. The last build step of `coduo-implement`. Or sweep a whole repo and install `scripts/no-comments`, a lint that fails on any new comment. Adapted from [pstack's no-comments](https://github.com/cursor/plugins/tree/main/pstack/skills/no-comments).
-- `coduo-tasks` — write a `tasks/` folder for an overnight run with no tracker and no PRs.
+- `coduo-tasks` — write a `tasks/` folder for an overnight run with no tracker and no PRs (slash-only).
 - `coduo-housekeeping` — close shipped-but-open tickets, file untracked work, and route what is left to an agent or a person.
 - `coduo-secret-paste` — have the owner paste a secret into Infisical (and Depot CI) from a real terminal, so no agent ever sees the value.
 - `coduo-testflight` — send a pushed commit to TestFlight in the cloud (Xcode Cloud's free hours first, Depot's macOS runner past them, one build number sequence), and give each app the standard TestFlight groups and encryption answer.
@@ -99,7 +99,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 **Product and go-to-market**
 
 - `coduo-product-market` — keep a repo's positioning signals, business rules and feature list.
-- `coduo-pricing` — report the decided price, or price the competitors into a first range.
+- `coduo-pricing` — report the decided price, or price the competitors into a first range (slash-only).
 - `coduo-landing-copy` — grade a landing page section by section and suggest copy.
 - `coduo-seo-pain-point` — collect competitor complaints for pain-point SEO.
 - `coduo-seo-ai-answers` — check how AI assistants answer a category's buyer questions.

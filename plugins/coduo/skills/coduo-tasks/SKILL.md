@@ -7,7 +7,7 @@ description: |
   project that runs from `tasks/` instead of issues, or when
   `coduo-wayfinder` picks the one-shot branch. GitHub-issue runs use
   `coduo-epic` and `coduo-tickets` instead.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Coduo tasks
