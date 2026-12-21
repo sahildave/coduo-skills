@@ -5,8 +5,9 @@ description: |
   a dependency graph, and build a self-contained HTML flow map whose cards open
   each note. Use when work spans several linked topics: idea validation,
   strategy or GTM, user flows, multi-epic or roadmap planning, wayfinding, or a
-  hand-off; start as the discussion starts. One idea is one file: use
-  coduo-discuss. Mapping an existing repo's code: coduo-code-flow.
+  hand-off, or when asked for "a flow map", "a roadmap" or "a decision map".
+  Start as the discussion starts. One idea is one file: use coduo-discuss.
+  Mapping an existing repo's code: coduo-code-flow.
 disable-model-invocation: false
 ---
 
@@ -182,15 +183,20 @@ Write the resolved command into the map's README.
    and add it to `index`.
 4. **Review with a human** in a Claude artifact. Human-present only: an AFK
    lane, hook or sub-agent commits the map and lists the open `Q-n` handles in
-   its report, and the next attended session publishes. The publish, comment
-   and answer loop is `coduo-product-prototype`'s
+   its report, and the next attended session publishes. The owner types answers
+   on the Open questions tab and presses **Respond**, which sends them all as one
+   comment on the page header; anything else is a comment on its card or row. The
+   publish and answer loop, with the Respond body format and how to parse it, is
+   `coduo-product-prototype`'s
    [`references/owner-review.md`](../coduo-product-prototype/references/owner-review.md)
-   (map page: `icon: "map"`, URL kept under `## Review` in
-   `docs/flow/<name>/README.md` and passed as `url` on every republish).
+   (map page: `icon: "map"`, `capabilities: {comments: {}}`, URL kept
+   under `## Review` in `docs/flow/<name>/README.md` and passed as `url` on every republish).
 5. **Map comments back to notes.** An anchor `node-<id>`, `note-<id>`,
    `open-<id>` (or `data-note="<id>"` on path cards) gives the frontmatter `id`,
    not the filename; `check_flow.py` builds this id→file map. A `Q-7` / `R-12`
-   handle (anchor `q-7` or comment text) maps to the note whose list owns it.
+   handle (anchor `q-7` or comment text) maps to the note whose list owns it. A
+   Respond comment (anchor `flow-head`, body starting `# Re: flow`) carries many
+   handles: turn every `text` answer into an `answered` line; a `none` stays open.
    Apply each to the note, rebuild, republish to the same URL, reply and
    resolve. A comment about the map itself (missing note, wrong edge) is a note
    edit. A rendering fault (a chip white on white, a clipped label) is fixed in

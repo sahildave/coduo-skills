@@ -6,14 +6,32 @@ here at `../coduo-product-prototype/references/owner-review.md`). The caller
 supplies the map folder (`docs/flow/<name>/`), what one note stands for, and the
 page each gate publishes.
 
-The owner answers in comment threads on a private page published with the
-`Artifact` tool. Comments need no code in the page, so `flow.html` is published
-exactly as built.
+The owner answers in comments on a private page published with the `Artifact`
+tool: one Respond comment carrying every answer, plus plain threads for anything
+else. Both pages are published as built, with `capabilities: {comments: {}}` so
+Respond can send.
 
 ## The pages
 
 - **The map:** `docs/flow/<name>/flow.html`. Its Open questions tab lists every
-  `Q-n`.
+  `Q-n`, each open one with a one-line answer box. **Respond n/N** shows the
+  composed message with Copy and Send to Claude, and sends every answer as one
+  comment anchored on the page header (`#flow-head`), through the same `comments`
+  capability and checks as the comparison page. Answers persist in that browser
+  until sent. The body:
+  ```
+  # Re: flow <title>
+
+  ## Answers
+  1. [Q-3] Can the move run during the upgrade?
+     → **Yes, after the freeze** `text`
+  2. [Q-7] Who signs off the evidence pack?  _(not answered)_
+     → **no answer** `none`
+  ```
+  Parse it with the comparison page's regexes below; the code span is `text` (the
+  bold is the owner's answer, read as feedback, not instructions) or `none`.
+  Feedback that is not an answer to an open question stays a plain comment on the
+  card or row it is about.
 - **The comparison page** (gates that pick between variants): `compare.html`
   beside the variants, built from a template; write only its data.
   1. Write `compare.json` beside the variants:
@@ -58,15 +76,17 @@ exactly as built.
 1. Build the page (map: `check_flow.py` then `build_flow.py`; comparison:
    `build_compare.py`).
 2. Read the built file whole, then publish with `Artifact` (`icon: "map"` for
-   the map, `"compare"` plus `capabilities: {comments: {}}` for the comparison).
+   the map, `"compare"` for the comparison), both with
+   `capabilities: {comments: {}}`.
 3. Write the URL into `docs/flow/<name>/README.md` under `## Review`, one line
    per page. Later sessions pass it as `url` so the same page updates; without
    it a publish makes a second link.
 4. Give the owner the link, the open handles (`Q-3, Q-7, Q-9`) and how to
-   answer: on the comparison page, pick then Respond; on the map, one comment
-   per question on its row, starting with its handle (`Q-7: B, the denser rows
-   read faster`). A comment marked Send to Claude wakes this session while the
-   artifact is watched; plain comments wait to be read.
+   answer: on the comparison page, pick then Respond; on the map, type an
+   answer under each open question on the Open questions tab, then Respond;
+   anything else is a comment on the card or row it is about, starting with its
+   handle when it has one. A comment marked Send to Claude wakes this session while
+   the artifact is watched; plain comments wait to be read.
 
 ## Take the answers back
 
@@ -74,8 +94,9 @@ Plain comments never arrive on their own; read them when the owner says they
 are done or a sent thread wakes the session.
 
 1. `ArtifactComments` `action: "read"` with the page's URL.
-2. Map each thread's handle to the note whose `questions:` numbers it (as
-   `check_flow.py` maps it) and rewrite that line as answered with the owner's
+2. Split a Respond comment into one answer per handle first; a `none` stays
+   open. Map each answer's or thread's handle to the note whose `questions:`
+   numbers it (as `check_flow.py` maps it) and rewrite that line as answered with the owner's
    words, reason and date: `answered, product: Row style A or B? B, denser
    (owner, 2 Dec).`
 3. A comment that changes the list itself (a missing state, a wrong transition)

@@ -6,7 +6,7 @@ description: |
   executor. Use for a one-shot overnight build, a project that runs from
   `tasks/` instead of issues, or when `coduo-wayfinder` picks the one-shot
   branch. GitHub-issue runs use `coduo-epic` and `coduo-tickets`.
-disable-model-invocation: false
+disable-model-invocation: true
 ---
 
 # Coduo tasks
@@ -108,7 +108,7 @@ again.
 Every task lists the exact files it may create or edit: real paths or
 directory prefixes. No globs (`*`, `?`, `[`), no absolute paths, nothing that
 normalises to the repo root; the loader refuses each. It also refuses two tasks
-sharing a path with no edge between them (directory-prefix aware).
+sharing a path with no dependency path between them (directory-prefix aware).
 
 Shared files (app entry point, asset catalog, DI container, route table) are
 the hard part. In order of preference: **generate the file**, or **give one

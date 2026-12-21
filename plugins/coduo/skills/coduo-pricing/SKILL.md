@@ -1,6 +1,7 @@
 ---
 name: coduo-pricing
 description: "Pricing for a Coduo product: report the current decided price and flag stale pricing docs, or, where none exist, price the competitor roster into a dated table and a first-feel range. Quick by default; a deep run writes pricing flow notes on request. Use when asked what a product costs or should cost, for competitor prices, or for tier and packaging decisions."
+disable-model-invocation: true
 ---
 
 # Coduo pricing
@@ -135,9 +136,18 @@ topic, wired into a dependency map.
    decides; a decision goes to an ADR where the repo keeps `docs/adr/`, and the
    notes it overrides get a "Superseded by" line.
 3. **Pricing theory from the `pricing` skill** (value metric, tier design,
-   anchoring), skipping its intake questionnaire: a pre-launch product has no
-   conversion, ARPU or churn. Use `product-market.md` and `features.md` as
-   context and label every modelled number Assumption.
+   anchoring). It is a separate, slash-only skill, so read its file instead of
+   invoking it: `~/.agents/skills/pricing/SKILL.md`, or else the path this prints:
+
+   ```bash
+   find ~/.claude/plugins/cache -path '*/skills/pricing/SKILL.md' 2>/dev/null | sort -V | tail -1
+   ```
+
+   If neither exists, ask the user to type `/pricing`; if they do not have it,
+   carry on without it and say so in the report. Skip its intake questionnaire: a
+   pre-launch product has no conversion, ARPU or churn. Use
+   `product-market.md` and `features.md` as context and label every modelled
+   number Assumption.
 4. **Competitor facts per the `competitor-profiling` or `competitors` skill**:
    primary sources, a checked date per fact, where the competitor is stronger.
    Profile every active roster tool against one shared brief and JSON schema

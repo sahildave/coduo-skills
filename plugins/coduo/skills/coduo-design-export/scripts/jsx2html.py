@@ -104,7 +104,7 @@ def convert(jsx, title, width, height, assets_prefix, faces):
     if s.startswith("(") and s.endswith(")"):
         s = s[1:-1]
     s = re.sub(r"\{/\*.*?\*/\}", "", s, flags=re.S)
-    s = re.sub(r"\{'\s*'\}", " ", s)
+    s = re.sub(r"\{'\s*'\}", "&#32;", s)
     s = re.sub(r"style=\{\{(.*?)\}\}", lambda m: 'style="' + obj_to_css(m.group(1)) + '"', s, flags=re.S)
     s = re.sub(r"\bclassName=", "class=", s)
 
@@ -112,6 +112,24 @@ def convert(jsx, title, width, height, assets_prefix, faces):
         tag, attrs = m.group(1), m.group(2)
         return f"<{tag}{attrs}/>" if tag.lower() in VOID else f"<{tag}{attrs}></{tag}>"
     s = re.sub(r"<([A-Za-z][\w-]*)((?:\s[^<>]*?)?)\s*/>", close, s, flags=re.S)
+
+    # JSX drops whitespace-only lines in text and trims around line breaks;
+    # HTML keeps them, and under `white-space: pre` a one-line clamp shows "…".
+    def jsx_text(m):
+        t = m.group(1)
+        if "\n" not in t:
+            return m.group(0)
+        lines = t.split("\n")
+        kept = []
+        for i, line in enumerate(lines):
+            if i > 0:
+                line = line.lstrip(" \t")
+            if i < len(lines) - 1:
+                line = line.rstrip(" \t")
+            if line:
+                kept.append(line)
+        return ">" + " ".join(kept) + "<"
+    s = re.sub(r">([^<>]*)<", jsx_text, s)
     if assets_prefix:
         s = s.replace(assets_prefix, "assets/")
     return f"""<!doctype html>
@@ -124,6 +142,7 @@ def convert(jsx, title, width, height, assets_prefix, faces):
 {faces}
   html, body {{ margin: 0; background: #000; }}
   .board {{ width: {width}px; height: {height}px; overflow: hidden; }}
+  .board > div {{ width: 100%; height: 100%; }}
 </style>
 </head>
 <body>
