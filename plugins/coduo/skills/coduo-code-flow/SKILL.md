@@ -3,9 +3,10 @@ name: coduo-code-flow
 description: |
   Build the interactive flow map for a repository: an architecture JSON model
   (nodes, edges, user and system flows, manual and automated QA) rendered into
-  a standalone HTML explorer under `docs/architecture/`. Use when asked for an
-  architecture explorer, a QA dashboard of user journeys, or new flows after a
-  feature lands. Planning or decision maps: coduo-flow.
+  a standalone HTML explorer under `docs/architecture/`. Use when asked for
+  "a flow map" of a repository's architecture, an architecture explorer, a QA
+  dashboard of user journeys, or new flows after a feature lands. Planning or
+  decision maps: coduo-flow.
 disable-model-invocation: false
 ---
 

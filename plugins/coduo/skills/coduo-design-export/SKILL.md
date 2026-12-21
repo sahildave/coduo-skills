@@ -4,8 +4,8 @@ description: |
   Export a Paper canvas's artboards into the repo as the binding spec (HTML,
   raw JSX, 2× PNG baselines, INDEX.md) and mirror them to Claude Design, with
   the fewest Paper MCP calls. Use for "export the boards", "sync the designs out
-  of Paper", a `board-sync` task, or a Paper weekly-limit error at a design
-  gate. Not for canvas editing or board-to-SwiftUI.
+  of Paper", "get the screens into docs/design", a `board-sync`
+  task, or a Paper weekly-limit error at a design gate. Not for canvas editing or board-to-SwiftUI.
 disable-model-invocation: false
 ---
 

@@ -47,7 +47,7 @@ request to park is the authorization; do not ask again.
    then `herdr agent list`), and for the whole night runs `afk cos stop` and checks it says
    `refused 0` and `still alive 0`. Run `ps` and `lsof` again: a `kill -0` "dead" from a
    sandboxed shell is not proof, so if `lsof` still shows it, use an unsandboxed `kill -9`.
-   Stop your own timers and monitors.
+   Stop your own timers and monitors, then check each stop took.
 
 4. **Pin a resume note** as a comment on the epic's PR, or the epic issue when there is no PR.
    Not in the PR body: `afk` re-renders it.
@@ -63,7 +63,8 @@ request to park is the authorization; do not ask again.
    **Then:** <the next one or two actions>
    ```
 
-   Read it back with `gh pr view <pr> --json comments --jq '.comments[-1].url'`.
+   Read it back with `gh pr view <pr> --json comments --jq '.comments[-1].url'`, or
+   `gh issue view <n> --json comments --jq '.comments[-1].url'` when it went on the issue.
 
 5. **Report** one line per run with its note's URL, then everything owed by the human as one
    list, and what to paste when the quota is back: `/coduo-afk resume`. Under a chief of staff,

@@ -22,5 +22,8 @@ once, every `depends_on` edge appears once, and no edge is invented for layout.
 - Highlight only the critical path or a cross-epic or human gate edge with
   `linkStyle <i> stroke:#dc2626,stroke-width:2px`. Indices count from zero in declaration
   order, and `A --> B & C` declares two edges.
-- Replace only the diagram block in the epic body; keep the prose, links and the `afk:` fence.
+- Before publishing, check there are no cycles, phase order respects dependencies, every node
+  has a class and `linkStyle` indices are exact.
+- Replace only the diagram block in the epic body; keep the prose, links and the `afk:` fence,
+  then read the published block back.
   When the graph changes, edit `tasks:` and re-render, never the picture alone.

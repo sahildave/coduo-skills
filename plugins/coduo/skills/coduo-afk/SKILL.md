@@ -4,8 +4,9 @@ description: |
   Start, watch, park, resume and close out one unattended AFK run from a
   GitHub epic. Use for "start an afk run on #232", "just validate #232", to
   watch or close out a run already going, "ping me when the epic closes",
-  "quota is running low", "park", "quota is back, continue", or a pasted
-  parked session's last message. Comes after `coduo-epic` and
+  "quota is running low", "park", "start parking", "find a safe place to
+  stop", an Orchestrator hitting a usage limit, "quota is back, continue", or
+  a pasted parked session's last message. Comes after `coduo-epic` and
   `coduo-tickets`. Several epics at once is `coduo-chief-of-staff`; setting a
   repo up is `setup-coduo-agents` then `setup-coduo-toolchain`.
 disable-model-invocation: false

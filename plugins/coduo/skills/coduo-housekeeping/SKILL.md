@@ -4,8 +4,8 @@ description: |
   Make a tracker tell the truth: close shipped-but-open tickets against code
   evidence, file untracked work, prioritise and route the rest to an agent or a
   human. Use for "clean up the issues", "triage the backlog", "what's next for
-  this repo", before a release or an agent run. Runs before `coduo-epic`. One
-  merged PR's issues and branches: `coduo-land-pr`.
+  this repo", "why is the backlog so big", before a release or an agent
+  run. Runs before `coduo-epic`. One merged PR's issues and branches: `coduo-land-pr`.
 disable-model-invocation: false
 ---
 
