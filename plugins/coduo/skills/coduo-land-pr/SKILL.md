@@ -14,11 +14,6 @@ disable-model-invocation: false
 
 # Coduo land PR
 
-For the user, landing is one word: they say "merged" or "merge it", and when you
-finish, the PR's issues are closed, its branch and worktree are gone, and the
-checkout sits on an up-to-date base. They should never have to ask for the
-pieces one at a time.
-
 **This PR only.** Other agents and AFK runs share this machine and often this
 clone. Touch this PR's branch, this PR's worktree, the issues this PR shipped,
 and the step branches folded into it (a branch whose tip is one of this PR's
@@ -36,9 +31,6 @@ gh pr view <n> --json number,url,state,baseRefName,headRefName,mergeCommit,merge
 
 With no number, take the PR for the current branch (`gh pr view`), or the one
 the conversation was just about.
-
-**Done when** you know the PR, its base, its head branch and whether it is
-merged.
 
 ## Step 1b — Review, if nobody has
 
@@ -111,8 +103,6 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
 An AFK epic's PR is merged by a human (the runner never lands its own work),
 so "merge it" from the user is the authorization, and it covers this PR only.
 
-**Done when** the PR's state is `MERGED` and you have the merge commit's SHA.
-
 ## Step 3 — Close what shipped
 
 Collect the issues this PR shipped:
@@ -138,12 +128,8 @@ silence: list each one in the report with what the PR did not deliver, and ask
 the owner whether to reopen it. In an unattended run, put the list in the run's
 report as an owner decision.
 
-This step files nothing new. Follow-ups were ticketed at closeout under
-`coduo-implement` rule 5 (stubs, and product work too big for the PR). List
-them in the report and leave it there.
-
-**Done when** each collected issue is either closed with a merge pointer or
-still open with a comment saying why.
+This step files nothing new: follow-ups (stubs, product work too big for the
+PR) were ticketed at closeout. List them in the report.
 
 ## Step 4 — Tear down
 
@@ -204,8 +190,9 @@ git push origin --delete <head>        # skip if the remote branch is already go
     case "$wp" in "$wt"/*) du -sh "$d" ;; esac
   done
   ```
-- **AFK epic runs** keep their worktree at `~/.afk-claude/epics/<slug>-<id>/<repo>`,
-  so `<slug>-<id>` is that parent. Check whether `afk finish` already removed
+- **AFK epic runs** keep their worktree at `~/code/worktrees/<clone>/epic/<id>/<clone>`
+  (`~/.afk-claude/epics/<slug>-<id>/<repo>` for a run started before afk #228), so
+  `epic/<id>` is that parent. Check whether `afk finish` already removed
   it; when it is still there, remove the worktree and the parent here.
 - **A symlinked `node_modules`** can make `git worktree remove` complain even
   though the tree is clean. Look at `status --porcelain` rather than the

@@ -27,8 +27,8 @@ This repo is a Claude Code plugin marketplace with two plugins:
 
 | Plugin | What it is |
 |---|---|
-| `coduo` | The 32 skills below, hosted here |
-| `mattpocock-skills` | Uses as base [Matt Pocock's engineering skills](https://github.com/mattpocock/skills), installed from upstream. `coduo-epic`, `coduo-tickets` and `coduo-implement` wrap his `to-spec`, `to-tickets` and `implement`, and the coduo-afk closeout review runs his `code-review`. Revondered to allow agents allow model invocation |
+| `coduo` | The 29 skills below, hosted here |
+| `mattpocock-skills` | Uses as base [Matt Pocock's engineering skills](https://github.com/mattpocock/skills), installed from upstream. `coduo-epic`, `coduo-tickets` and `coduo-implement` wrap his `to-spec`, `to-tickets` and `implement`, and the coduo-afk closeout review runs his `code-review`. Re-vendored so agents can invoke them. |
 
 ## Install
 
@@ -64,7 +64,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 | Write the epic | `coduo-epic` | One GitHub issue with the spec and an `afk:` block |
 | Cut the tickets | `coduo-tickets` | Child issues, a dependency DAG on the epic, the `tasks:` block |
 | Run it unattended | `coduo-afk` | A branch, one verified commit per ticket, a PR |
-| Park and resume | `coduo-afk-park` | A resume note on each epic's PR |
+| Park and resume | `coduo-afk park` / `resume` | A resume note on each epic's PR |
 | Land it | `coduo-land-pr` | Merged PR, closed issues, no leftover branches or worktrees |
 | Send a build to TestFlight | `coduo-testflight` | A cloud build from a pushed commit, processed in TestFlight with the repo's build number |
 | Release a Mac app | `coduo-release-mac-app` | One shared script, run from any account through a 1-file config and a shim in the app, from a pushed commit to a signed, notarized, drafted build and a verified update feed, built on Depot or this Mac |
@@ -81,9 +81,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 - `coduo-secret-paste` — have the owner paste a secret into Infisical (and Depot CI) from a real terminal, so no agent ever sees the value.
 - `coduo-testflight` — send a pushed commit to TestFlight in the cloud (Xcode Cloud's free hours first, Depot's macOS runner past them, one build number sequence), and give each app the standard TestFlight groups and encryption answer.
 - `coduo-debate` — settle a plan or diagnosis by debating it with an independent sub-agent until you agree.
-- `karpathy-guidelines` — baseline coding discipline: surgical changes, minimal solutions, stated assumptions, verifiable steps. Adapted from [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills).
 - `setup-coduo-toolchain` — install lint, format and type checks on the base branch so unattended lanes inherit them.
-- `beautiful-dag` — draw a phased Mermaid dependency graph for a plan or an epic.
 
 **Design and verification**
 

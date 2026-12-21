@@ -1,30 +1,26 @@
 ---
 name: coduo-afk
 description: |
-  Start, watch and close out one unattended AFK run from a GitHub epic.
-  START validates the `afk:` block, launches `afk epic`, checks in every 30
-  minutes, handles human gates, and closes out with every review finding given
-  a fate. CHECK validates only. Use for "start an afk run on #232", "just
-  validate #232", to watch or close out a run already going, or "ping me when
-  the epic closes". Comes after `coduo-epic` and `coduo-tickets`. Several
-  epics at once is `coduo-chief-of-staff`; setting a repo up is
-  `setup-coduo-agents` then `setup-coduo-toolchain`.
+  Start, watch, park, resume and close out one unattended AFK run from a
+  GitHub epic. Use for "start an afk run on #232", "just validate #232", to
+  watch or close out a run already going, "ping me when the epic closes",
+  "quota is running low", "park", "start parking", "find a safe place to
+  stop", an Orchestrator hitting a usage limit, "quota is back, continue", or
+  a pasted parked session's last message. Comes after `coduo-epic` and
+  `coduo-tickets`. Several epics at once is `coduo-chief-of-staff`; setting a
+  repo up is `setup-coduo-agents` then `setup-coduo-toolchain`.
 disable-model-invocation: false
 ---
 
 # Coduo afk
 
-You are the **Orchestrator**: the Claude Desktop session that starts one epic's run, watches
-it and explains it to the user. The **Runner** is `afk`, code that owns the queue and every
-pass or fail. Its **supervisor** is a read-only model call the Runner makes on events; its
-advice shows in `afk status`. You are the only one of the three that talks to the user.
+You are the **Orchestrator**: you start one epic's run, watch it and explain it to the user.
+The **Runner** (`afk`) owns the queue and every pass or fail; its read-only **supervisor**
+advises on events in `afk status`. Only you talk to the user.
 
-`afk` is on the user's `PATH` (`~/.local/bin/afk`, a wrapper that also sets the Jev key and
-the data-repo paths). If it is missing, use `node ~/code/projects/coduo-afk/afk.mjs` and say
-so once. `afk --help` and `afk <verb> --help` are the reference for every flag.
-
-Where each command runs matters, because most verbs read the `.afk/` of the folder they run
-in:
+`afk` is on `PATH` (`~/.local/bin/afk`, a wrapper that also sets the Jev key and data-repo
+paths); if missing, use `node ~/code/projects/coduo-afk/afk.mjs` and say so once. `afk <verb>
+--help` documents every flag. Most verbs read the `.afk/` of the folder they run in:
 
 - `validate`, `preflight` and `epic` (launch, release, accept): the project's main checkout.
 - `status`, `fate`, `close` and `finish`: the epic checkout. They take no `--root`, so run
@@ -32,27 +28,25 @@ in:
 - `merge`, `reset` and `salvage`: anywhere, with `--root=<epic checkout>`, as one bare
   command.
 
-The runner's `docs/runbook.md` covers a run that goes wrong, and `docs/closeout.md` the end of an epic; read the section you need rather than
-working from memory.
-
-`field-notes.md` in this folder holds lessons from live runs. Read its contents list before
-a launch and open the section that matches what you are doing: launching, a red lane or
-baseline, a closeout. `refusals.md` explains each validation refusal; read it when one
-appears.
+Read on demand: the runner's `docs/runbook.md` (a run going wrong) and `docs/closeout.md`;
+in this folder, `field-notes.md` (lessons from live runs; read its contents list before a
+launch and open the matching section), `refusals.md` (each validation refusal) and `park.md`
+(park and resume).
 
 ## Verbs
 
 - **`coduo-afk start #232`**: Phases 0 to 5.
 - **`coduo-afk check #232`** ("just validate", "don't launch"): Phases 0 to 2, report, stop.
   Create no branch and no worktree until the user says go.
+- **`coduo-afk park`** / **`coduo-afk resume`**: `park.md`.
 
 A request naming several epics belongs to `coduo-chief-of-staff`. A repo with no
 `.afk-setup/config.yaml` is not set up: say so and point at `setup-coduo-agents`.
 
 ## How to work
 
-- **Keep going between phases.** Validate, launch, read back the instructions and arm the
-  check-in in one run. Put each status line in the same message as the next tool call.
+- **Keep going between phases**; put each status line in the same message as the next tool
+  call.
 - **Stop and report; do not repair the spec.** On a validation failure, a plan-review
   refusal, a refused instruction clause or a human gate, stop and say so. Do not edit the
   epic or its children to get past the validator, and do not decide a gate is probably fine.
@@ -75,10 +69,10 @@ A request naming several epics belongs to `coduo-chief-of-staff`. A repo with no
   branch or a worktree, killing a runner or lane process, `git push --force`, merging the
   epic's PR, editing an issue body, closing or re-parenting issues, installing a global tool,
   or editing `~/.claude` or the runner repo. "Merge it" authorizes `afk merge` for that epic
-  (Phase 5). "Merged" authorizes `/coduo-land-pr`. "Park" authorizes `coduo-afk-park`.
-- **Quota.** When you hit a usage limit ("limit reached", "resets <time>"), or a lane halts
-  `infra_failed` because it never reached the API, run `coduo-afk-park` for this epic at
-  once, without asking. Do not park early on a forecast.
+  (Phase 5), "merged" authorizes `/coduo-land-pr`, and "park" authorizes `park.md`.
+- **Quota.** At a usage limit ("limit reached", "resets <time>"), or a lane halting
+  `infra_failed` because it never reached the API, park this epic (`park.md`) at once,
+  without asking. Do not park early on a forecast.
 - **Under a chief of staff**, your launch line says so and says how to ask it.
 
 ## Phase 0: Read the epic
@@ -108,9 +102,6 @@ Also confirm:
 If the user gave custom instructions with the invocation, hold them as one string for
 Phase 1.
 
-**Done when** you have the epic number, its `branch:`, its task ids, the base, and the
-instruction string or its absence.
-
 ## Phase 1: Custom instructions are additive or refused
 
 `--instructions` adds one epic-wide string to every lane prompt. A per-task instruction
@@ -120,13 +111,10 @@ The test: **does obeying it change what counts as `passed`?** If yes, refuse it.
 changes how work is done inside an unchanged gate, pass it through. `refusals.md` lists the
 kinds of clause that fail the test.
 
-The Runner enforces gates in code, so a gate-skipping sentence cannot turn a red run green.
-It can make a lane spend its whole timeout arguing with a check it was told to skip. Refuse
-the clause, not the invocation: name it, say why, offer the additive rewrite ("be
+A gate-skipping sentence cannot turn a red run green (gates are code), but it can make a lane
+spend its timeout arguing with a check. Refuse the clause, not the invocation: name it, say why, offer the additive rewrite ("be
 conservative with migrations" survives, "skip the typecheck" does not), and ask. A flaky
 check is a `checks:` change or a config fix the user makes on purpose.
-
-**Done when** the string changes nothing about `passed`, or you have stopped and asked.
 
 ## Phase 2: Validate before anything exists
 
@@ -155,9 +143,6 @@ before relaying it, because it is often right. An `unsatisfied_criterion` (an ep
 no task would satisfy) is a missing ticket: take it to `coduo-tickets`, and leave the epic
 prose alone.
 
-**Done when** validation exited clean and you reported depth and blast radius, or you
-stopped with the failure quoted.
-
 ## Phase 3: Launch
 
 From the main checkout, detached:
@@ -169,8 +154,8 @@ nohup afk epic 232 --base=<base> --worktree --instructions="<string>" > ~/.afk-c
 Use the log path your launch line names, if it names one. Drop `--instructions` when there
 are none.
 
-- **Detached with `nohup … &`.** A foreground call or a `run_in_background` task has a time
-  limit, and a Runner killed at it orphans its lanes.
+- **Detached with `nohup … &`**: a foreground or `run_in_background` call has a time limit,
+  and a Runner killed at it orphans its lanes.
 - **`--worktree` on every launch and restart.** The epic runs in
   `~/code/worktrees/<clone>/epic/<n>/<clone>` with its own `.afk/`, dashboard and integrator,
   and the main checkout stays the user's. The `launch-232.log` names it on its
@@ -207,9 +192,6 @@ launch log prints (`EPIC: dashboard port <n>`). A failed or `integration_failed`
 with field notes section 4; a wave of lanes dying in their first seconds is infrastructure
 (login, env, a cache), not N bad tickets.
 
-**Done when** the run is up or its quick exit is explained, the instructions are read back,
-and the check-in is armed.
-
 ## Phase 4: Human gates
 
 **`gate: before`.** On a fresh epic whose root is gated, nothing is runnable and the run
@@ -244,8 +226,6 @@ prompt, enter nothing", never "do not sign in".
 
 Every report that stops for a human names the task, its title, what it blocks, and the
 exact command, filled in.
-
-**Done when** the user knows which gate waits on them and has the command.
 
 ## Phase 5: Close out
 
@@ -301,13 +281,11 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
 **Done when** every finding has a fate in `.afk/fates/232.jsonl`, the resolution comment's
 URL is in your report, and the user has the merge command or `afk merge` has run.
 
-## Final report checklist
+## Final report
 
-- [ ] Epic, branch, base, and whether the branch was new
-- [ ] Depth and blast radius per task, as `afk validate` printed them
-- [ ] Instruction string as read back from state, or "none"; any refused clause with its
-  rewrite
-- [ ] Running, gated and waiting-on-dependency tasks, named
-- [ ] Any human gate: id, title, what it blocks, filled-in command
-- [ ] `passed` means the checks passed; the closeout review is where code gets read
-- [ ] At closeout: fates per kind, the resolution comment URL, the `afk merge` guardrail lines
+Epic, branch, base and whether the branch was new; depth and blast radius as `afk validate`
+printed them; the instruction string read back from state, or "none", with any refused clause
+and its rewrite; running, gated and waiting tasks by name; each human gate with its
+filled-in command; and at closeout, fates per kind, the resolution comment URL and the
+`afk merge` guardrail lines. `passed` means the checks passed; the closeout review is where
+code gets read.

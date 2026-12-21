@@ -1,10 +1,10 @@
 # Competitor roster and coverage ledger
 
-The shared rule for every Coduo skill with a competitor step (`coduo-pricing`,
-`coduo-seo-pain-point`, `coduo-seo-ai-answers`, `coduo-seo-writer`, and this skill's
-`Named competitors:` line). Each of them starts from the roster and ends with every
-roster tool either covered or logged as not covered. A drop with no row is a **silent
-drop**, and a silent drop is the one outcome this rule exists to prevent.
+The one copy of this rule, for every Coduo skill with a competitor step
+(`coduo-pricing`, `coduo-seo-pain-point`, `coduo-seo-ai-answers`, `coduo-seo-writer`,
+and this skill's `Named competitors:` line). Each starts from the roster and ends
+with every active roster tool covered or logged as not covered; a tool dropped with
+no row is the failure this rule prevents.
 
 ## The roster
 
@@ -28,13 +28,11 @@ roster points at them.
 
 ## Keeping it current
 
-Every competitor step begins with the **roster diff**: list the profile and matrix
-files, compare them with the roster rows, and add a row for any tool the step met that
-the roster lacks (a rival named in a complaint thread, an AI answer, a pricing page).
-A new row may say `Profile: none` until someone profiles it.
-
-The monthly pain-point refresh carries the diff, so the roster is reviewed at least
-monthly without a clock of its own.
+Every competitor step begins with the **roster diff**: compare the profile and matrix
+files with the roster rows, and add a row for any tool the step met that the roster
+lacks (a rival in a complaint thread, an AI answer, a pricing page). A new row may say
+`Profile: none`. The monthly pain-point refresh carries the diff, so the roster needs
+no clock of its own.
 
 **Done when** every profile and matrix file has a roster row, and every tool the
 current step met is on the roster.

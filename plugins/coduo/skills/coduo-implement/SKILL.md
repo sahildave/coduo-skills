@@ -22,6 +22,11 @@ says to post or ask goes in your report.
 
 ## While building
 
+Keep the change to the ticket: no unasked features, abstractions or config, adjacent code
+left as it is, and only what your own change orphaned removed. Where the simpler approach
+differs from the ticket's, say so in the report. State an assumption you are building on
+instead of guessing silently.
+
 4. Work test-first with `tdd` where a test can reach the behaviour. In a
    lane nobody confirms the seams, so choose them and name them in the
    report.

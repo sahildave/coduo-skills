@@ -17,12 +17,11 @@ with their **default**, the thing they already have:
 - **An incumbent the buyer already pays for**, only when memory or research shows
   the target buyer has it today (a `Substitute` PM entry, a study naming switchers).
 
-Product memory and pricing docs usually name **rivals** instead: the paid tools the
-owner wants to be compared with. They go on the `Named competitors:` header line, each
-with its source, and never replace the baseline. Every named rival is a row of the
-competitor roster with `Named: yes` ([competitor-roster.md](competitor-roster.md)); add
-the row when it is missing. When memory and research disagree,
-cite both and pick the buyer's default, not their best option.
+Product memory and pricing docs usually name **rivals** instead: paid tools the owner
+compares against. They go on the `Named competitors:` line with their source, never
+replace the baseline, and each is a `Named: yes` row of the
+[competitor roster](competitor-roster.md) (add it when missing). When memory and
+research disagree, cite both and pick the buyer's default, not their best option.
 
 A Differentiator aimed at a rival still has to beat the baseline to be Must-have:
 "your data stays in GitHub" beats a SaaS rival and is parity against GitHub itself.
@@ -46,9 +45,7 @@ then confirm in code:
 
 Out of scope, and named in the one-line `## Scope notes`: dev-only and debug routes
 (`import.meta.env.DEV`, `NODE_ENV`, harness-only endpoints), internal and test routes,
-mock harnesses, lifted code no route reaches, and strings no component renders. A
-feature behind an allowlist or env flag is in scope as an `Extra` with `(gated)` in
-its Benefit.
+mock harnesses, lifted code no route reaches, and strings no component renders.
 
 Group the sub-capabilities of one job under one row ("issue detail editing: comments,
 sub-issues, dependencies"). Internal plumbing is not a feature; it becomes one only
@@ -107,7 +104,6 @@ Apply in order.
    less decisively, or it is parity the target buyer would refuse to switch without.
    Landing use is `Features section`, `Pricing page` or `FAQ`.
 3. **Extra: every other row.** True and evidenced, but not a reason to switch.
-   Landing use is `Optional` by default; see the format rules in SKILL.md.
 
 A feature the baseline also has is never Must-have, however good the implementation.
 Better execution of a baseline feature (faster, fewer clicks) is Good-to-have at most
@@ -121,14 +117,12 @@ mismatch, and the flag never promotes the row.
 
 ## The check
 
-Step 7 runs this from the repo root, at the commit the header names. It reads refs
-from two places only: the table's Evidence column and the `## Sources` list. Prose
-elsewhere (a domain, `process.env`, a URL) is never read as a file. A ref is a file
-when `git ls-files` lists it, dotfiles and extensionless names such as `Makefile`
-included; a path-like ref that is not listed is `MISSING`, and any other backticked
-token in the cell (a symbol, a version) is skipped. It prints `check finished` and
-nothing else when every cited file is tracked, every line number is inside its file,
-and every Evidence cell has at least one ref that resolves to a tracked file.
+Step 7 runs this from the repo root, at the commit the header names. It reads
+backticked refs only from the Evidence column and the `## Sources` list. A ref is a
+file when `git ls-files` lists it; a path-like ref that is not listed is `MISSING`,
+and other tokens (a symbol, a version) are skipped. It prints only `check finished`
+when every cited file is tracked, every line number is inside its file, and every
+Evidence cell has at least one ref resolving to a tracked file.
 
 ```bash
 f=docs/product/features.md   # or the caller's output path
