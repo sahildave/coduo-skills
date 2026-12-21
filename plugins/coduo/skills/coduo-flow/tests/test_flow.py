@@ -174,6 +174,47 @@ class TestOpenItems(Flow):
 
 
 # --------------------------------------------------------------- markdown
+class TestRespond(Flow):
+    """The owner answers open questions on the page and sends them all with one
+    Respond, as one comment anchored on the page header."""
+
+    def build_with(self, questions):
+        self.config()
+        self.write("01-a.md", note("a", "A", unl=["b"], extra="questions:\n%s" % "".join(
+            '  - "%s"\n' % q for q in questions)))
+        self.write("02-b.md", note("b", "B", dep=["a"]))
+        self.assertEqual(self.build().returncode, 0)
+        return self.html()
+
+    def test_only_open_questions_take_an_answer(self):
+        html = self.build_with(["code: Open one?", "answered: Shut one? Yes."])
+        self.assertIn('<input class="qa" type="text" data-q="Q-1"', html)
+        self.assertNotIn('data-q="Q-2"', html)
+        # the copy inside the note panel stays read-only: one input per question
+        self.assertEqual(html.count('class="qa"'), 1)
+        self.assertIn('id="respond">Respond 0/1</button>', html)
+
+    def test_respond_dialog_anchors_on_the_page_header(self):
+        html = self.build_with(["code: Open one?"])
+        self.assertIn('<header id="flow-head" data-comment-target>', html)
+        self.assertIn('<dialog id="sheet"', html)
+        self.assertIn('c.anchorFor($("#flow-head"))', html)
+        self.assertIn('window.claude.use("comments")', html)
+        self.assertNotIn("{{", html)
+
+    def test_body_format_mirrors_the_comparison_page(self):
+        html = self.build_with(["code: Open one?"])
+        for line in ("`# Re: flow ${TITLE}`", '"## Answers"',
+                     "`${k + 1}. [${a.handle}] ${a.question}${a.text ? \"\" : \"  _(not answered)_\"}`",
+                     "`   \u2192 **${a.text}** \\`text\\``", '"   \u2192 **no answer** `none`"'):
+            self.assertIn(line, html)
+
+    def test_no_open_question_means_no_respond(self):
+        html = self.build_with(["answered: Shut one? Yes."])
+        self.assertNotIn('id="respond"', html)
+        self.assertNotIn('id="sheet"', html)
+
+
 class TestMarkdown(unittest.TestCase):
     def test_table_with_pipe_inside_code_span(self):
         out, _ = flowmd.render("| a | b |\n| --- | --- |\n| `x|y` | 1 |")

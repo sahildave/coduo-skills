@@ -759,7 +759,7 @@ def section(key, inner, title, lede):
             % (key, key, title, lede, inner))
 
 
-def row(chip_tone, chip, text, note, ref="", data="", cats=(), show_src=True, id_ns=""):
+def row(chip_tone, chip, text, note, ref="", data="", cats=(), show_src=True, id_ns="", extra=""):
     """One risk or one question, carrying the note it came from. The link back
     is the point: a risk with no note behind it is a mood, not a finding.
 
@@ -776,11 +776,11 @@ def row(chip_tone, chip, text, note, ref="", data="", cats=(), show_src=True, id
         tags = "".join('<span class="cat">%s</span>' % esc(QUESTION_CATS.get(c, c)) for c in cats)
     src = ('%sfrom <button type="button" data-note="%s">%s</button>'
            % (tags, note["id"], esc(note["node"]))) if show_src else tags
-    return ('<li%s%s><span>%s%s</span><div><p class="txt">%s</p>%s</div></li>'
+    return ('<li%s%s><span>%s%s</span><div><p class="txt">%s</p>%s%s</div></li>'
             % (' id="%s%s"' % (id_ns, ref.lower()) if ref else "", data,
                '<span class="ref">%s</span>' % esc(ref) if ref else "",
                '<span class="tag %s">%s</span>' % (chip_tone, esc(chip)) if chip else "",
-               linkify(esc(text)), '<p class="src">%s</p>' % src if src else ""))
+               linkify(esc(text)), '<p class="src">%s</p>' % src if src else "", extra))
 
 
 def number_items(notes):
@@ -835,7 +835,12 @@ def render_questions(cfg, notes):
     def qrow(tone, chip, q, n):
         cats = q.get("cats") or []
         data = ' data-cats="%s"%s' % (" ".join(cats or ["none"]), msattr(n))
-        return row(tone, chip, q["text"], n, ref=q.get("ref", ""), data=data, cats=cats)
+        # Only an open question takes an answer; the owner sends them all at
+        # once with Respond (render_respond), one comment for the whole tab.
+        extra = "" if q["answered"] else (
+            '<input class="qa" type="text" data-q="%s" autocomplete="off" '
+            'placeholder="Your answer" aria-label="Answer %s">' % (q["ref"], q["ref"]))
+        return row(tone, chip, q["text"], n, ref=q.get("ref", ""), data=data, cats=cats, extra=extra)
 
     inner = ""
     opts = cat_options([q for q, _ in items])
@@ -844,6 +849,7 @@ def render_questions(cfg, notes):
     if live:
         inner += '  <ul class="rows" data-filterable>%s</ul>\n' % "".join(
             qrow("warn", q["when"], q, n) for q, n in live)
+        inner += '  <button type="button" class="go" id="respond">Respond 0/%d</button>\n' % len(live)
         inner += '  <p class="no-rows" hidden>No open question matches that filter.</p>\n'
     else:
         inner += '  <p class="grp">Nothing is waiting on an answer.</p>\n'
@@ -855,6 +861,16 @@ def render_questions(cfg, notes):
                    esc(cq.get("title", "Open questions")),
                    esc(cq.get("lede", "Answer these in week 1. Each one changes what the plan "
                                       "says, and the roadmap already assumes an answer."))), len(live)
+
+
+RESPOND = os.path.join(HERE, "..", "assets", "respond.html")
+
+
+def render_respond(open_q):
+    """The dialog and script behind Respond. Only a map with an open question
+    carries it: the button lives in the questions tab, the dialog at body level
+    so it can open over any tab."""
+    return flowio.read_text(RESPOND) if open_q else ""
 
 
 def render_risks(cfg, notes):
@@ -1408,6 +1424,7 @@ def main():
         "GANTT": gantt_html,
         "PATH": path_html,
         "SWIMLANES": swimlanes_html,
+        "RESPOND": render_respond(open_q),
         "FONTS": ('<link rel="preconnect" href="https://fonts.googleapis.com">\n'
                   '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
                   '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
