@@ -39,8 +39,11 @@ runner's `docs/cloud.md`, launch the epic as that page says with the exact
 - Report the PR, each ticket's state and each finding's fate.
 
 Follow the run from the PR's commits and comments. `afk ps` and `afk status` on
-the Mac cannot see it, so arm no check-in. Tell the user that the Mac part starts when
-they say the cloud session has reported.
+the Mac cannot see it, so arm no check-in. Once a ticket's commit is on the epic branch,
+the Mac may prepare the setup and walk the Mac check lines that need only landed work, as
+`mac-check.md` says. Push nothing while the cloud session runs: record what passed, and
+any fault, on the Mac check ticket. The rest of the Mac part starts when the cloud
+session has reported.
 
 ## 3. Finish on the Mac
 
@@ -49,7 +52,8 @@ they say the cloud session has reported.
    --instructions="<string>"`, since a take-over loses the instructions. When it
    passes, relaunch without `--take-over` and `--task`. The run, its closeout, its
    acceptance and its merge now belong to the Mac, as in `SKILL.md`.
-2. **Walk the Mac check** on the epic branch, as `mac-check.md` says. Record every
+2. **Walk the Mac check** on the epic branch, as `mac-check.md` says. A line that passed
+   early is walked again only if later commits can affect it. Record every
    step with its screenshot or output, and every owner-only proof, in one comment on
    the ticket. Commit fixes on the epic branch and push them once, at the end.
 3. **Check each owner-only proof** for its five parts and send back any that lacks
