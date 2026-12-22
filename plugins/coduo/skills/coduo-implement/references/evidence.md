@@ -79,9 +79,10 @@ dir=$(mktemp -d)
 sweep=$(git log -1 --first-parent --diff-filter=D --format=%H origin/<base>..HEAD -- .agents/evidence)
 src=${sweep:+$sweep^}; src=${src:-HEAD}
 git diff -z --name-only --diff-filter=AM "origin/<base>...$src" -- .agents/evidence |
-  xargs -0 git archive "$src" -- | tar -x -C "$dir"
+  xargs -0 -r git archive "$src" -- | tar -x -C "$dir"
 ```
 
 `$dir` empty means the epic captured nothing: publish nothing and say so.
-Otherwise publish one artifact per task that has images, named
-`evidence <task>`, and link each in the resolution comment.
+Otherwise publish one artifact per task, named `evidence <task>`, and link each
+in the resolution comment. Attach the images; put text files (`summary.md`, the
+failing lines of a log or JSON) in the report itself.

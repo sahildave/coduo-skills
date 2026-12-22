@@ -64,9 +64,10 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
   pass, review only the new commits, and merge on that — do not loop.
 
 Then check the evidence. `gh pr-artifact list <n> --commit all --json name,commitOid`
-shows each artifact's commit. For an `evidence` artifact on an older commit, read
+shows each artifact's commit (`evidence`, or one `evidence <task>` per task of an
+AFK epic). For one on an older commit, read
 the diff from that commit to the head: if it changes what the evidence shows,
-capture and publish again; if not, `gh pr-artifact edit <n> evidence --commit <head-sha>`.
+capture and publish again; if not, `gh pr-artifact edit <n> "<name>" --commit <head-sha>`.
 A diff that changes a screen and has no evidence artifact gets one line in the
 report; it does not stop the merge.
 
