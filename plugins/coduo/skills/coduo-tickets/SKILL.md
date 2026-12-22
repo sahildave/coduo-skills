@@ -51,7 +51,7 @@ epic's wall clock.
 Start from one builder ticket for the whole epic. Split only for one of three
 reasons:
 
-1. **Different executor.** The cloud builds; the Mac checks, once, at the end.
+1. **Different executor.** The cloud builds; the Mac checks, in one ticket.
    Read `references/mac-check.md` before you slice. It says what a cloud ticket
    may hold, and puts every check that needs a Mac in one **Mac check** ticket.
    Work a human must do before the build is a `gate: before` ticket, and so is
