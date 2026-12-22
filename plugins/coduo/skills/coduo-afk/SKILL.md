@@ -259,7 +259,8 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
    existing lesson rule, its fixtures or a suppression as a loosening.
 5. **Run the bug review, then fix what has no fate yet.** Do Step 1c of `coduo-land-pr`
    on the PR first (`afk merge` does not run it), so its confirmed bugs join this one fix
-   pass. Fix in one sub-agent on the epic branch running
+   pass instead of stopping you. `afk fate` does not know them: give their fates in the step 7
+   comment. Do not hand over the merge while one of its blockers is unfixed. Fix in one sub-agent on the epic branch running
    `/coduo-implement` with the repo's `roles.implementer` skills and that role's `notes`
    verbatim. Code the ticket never asked for gets deleted, not polished. Then run
    `/code-review` over that fix commit alone, since it is the least-reviewed code on the

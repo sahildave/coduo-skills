@@ -98,12 +98,12 @@ nice -n 19 claude -p "/review high $base...<head-sha>" \
   --disallowedTools Edit Write "Bash(gh:*)" "Bash(git push:*)" "Bash(git commit:*)" \
     "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git stash:*)" \
   --append-system-prompt "Read-only review on a shared machine. Read code and git only: no builds, tests or simulators." \
-  < /dev/null > <scratch-file>
+  < /dev/null > <absolute path to a scratch file>
 ```
 
-Remove that worktree afterwards. The findings are unverified: check each one against the code and drop the false
-ones. A confirmed bug that a normal user would hit is a blocker. Post the
-confirmed findings, blockers first, as a PR comment ending in
+Remove that worktree afterwards. The findings are unverified: check each one
+against the code and drop the false ones. A confirmed bug that a normal user
+would hit is a blocker. Post the confirmed findings, blockers first, as a PR comment ending in
 `<!-- coduo-land-pr:bug-review <head-sha> -->`, then stop if there is a blocker.
 If the output holds no findings list (an empty `[]` is a clean pass), the review
 did not run: post no marker, stop, and tell the user why.
