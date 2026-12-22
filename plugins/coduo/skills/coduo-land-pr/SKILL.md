@@ -53,7 +53,27 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
   head SHA and linked issues in its brief. `code-review` is vendored and
   posts nothing; this skill posts its report as a PR comment ending in
   `<!-- coduo-land-pr:reviewed <head-sha> -->`.
-- Where the repo has `docs/feature-map.md`, the brief also asks for the
+- **A risky PR also gets Claude Code's built-in bug review**, at the same time as
+  that sub-agent. Risky means billing or entitlements, auth, a data migration, a
+  repair chain (a fix to a recent fix), or an AFK epic. Skip it for any other PR.
+  Call it `/review`: a local `code-review` skill hides the built-in one's usual name.
+  It reads files from the checkout, so run it in a clean worktree whose HEAD is the
+  head SHA: the PR's own, or a detached one you remove afterwards. Fetch the base
+  first, and run it in the background (about 3 minutes):
+
+  ```bash
+  cd <worktree> && nice -n 19 claude -p "/review high $(git merge-base origin/<base> <head-sha>)...<head-sha>" \
+    --model opus --permission-mode auto \
+    --disallowedTools Edit Write "Bash(gh:*)" \
+    --append-system-prompt "Read-only review on a shared machine. Read code and git only: no builds, tests or simulators." \
+    < /dev/null > <scratch-file>
+  ```
+
+  Its findings are unverified, so check each one against the code before you
+  repeat it. A confirmed bug that a normal user would hit is a blocker. Put the
+  other confirmed ones in the same PR comment, under "Bug review", and drop the
+  false ones. If the command fails, say so in the comment and the report.
+- Where the repo has `docs/feature-map.md`, the sub-agent's brief also asks for the
   journey IDs the diff changes, or "none, because …". A changed behaviour with
   no row, or a row whose proof runs only on a stand-in (fixtures, fakes, test
   ads, a local stub) and names nothing that checks the real thing, is a
@@ -61,7 +81,8 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
 - The review names a blocker (a Spec miss or a Standards violation it marks
   must-fix): stop before Step 2, list the blockers, and wait. Nits go in the
   comment and do not stop the merge. One review per head SHA: after a fix
-  pass, review only the new commits, and merge on that — do not loop.
+  pass, review only the new commits (both reviews start at the last reviewed
+  SHA), and merge on that — do not loop.
 
 Then check the evidence. `gh pr-artifact list <n> --commit all --json name,commitOid`
 shows each artifact's commit (`evidence`, or one `evidence <task>` per task of an
@@ -219,7 +240,8 @@ and gave the reason.
 ## Step 5 — Report
 
 Four lines per PR:
-- **Review:** link to the review comment, or "already reviewed at <sha>".
+- **Review:** link to the review comment, or "already reviewed at <sha>",
+  and whether the bug review ran.
 - **Merged:** PR link, merge method, short SHA (or "already merged").
 - **Issues:** closed, as links; still open, each with its reason; follow-ups
   already filed.
