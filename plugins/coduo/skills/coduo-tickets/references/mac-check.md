@@ -40,16 +40,17 @@ these to the usual sections:
 ## Checklist
 
 - [ ] Run `scripts/smoke checkout`. It passes.
-- [ ] MAC-04: quit and reopen the app. The habit is still there.
+- [ ] MAC-04: quit and reopen the app. The saved item is still there.
 
 ## Owner only
 
-None proved yet.
+None proved yet. <Or a link to an earlier walk's proof.>
 
 ## Acceptance criteria
 
-- Every checklist line has a pass with its screenshot or output, or a proof under
-  `## Owner only`. A step that fails is fixed and walked again, never moved.
+- Every checklist line has its evidence in one comment on this ticket. A line with
+  no pass has an owner-only proof there. A step that fails is fixed and walked
+  again, never handed over.
 ```
 
 Each line is one action and what must then be true. In the `afk:` block, give
@@ -59,11 +60,11 @@ proposal, because `last` counts as the user's answer.
 
 ## Owner-only steps need proof
 
-The section starts empty. A step moves in only after an agent tried it, in this
-walk or in an earlier one you link. "Needs a sign-in" and "needs a person to look"
-are guesses until tried. Try what applies first: the shared test accounts and
-test Macs, the service's test mode, a debug launch argument, a simulator, the
-hidden helper login for Mac windows.
+The list starts empty. A step joins it only after an agent tried it, in this walk
+or in an earlier one you link. "Needs a sign-in" and "needs a person to look" are
+guesses until tried. Try what applies first: the shared test accounts and test
+Macs, the service's test mode, a debug launch argument, a simulator, the hidden
+helper login for Mac windows. The proof goes in the walk's comment:
 
 ```markdown
 ### MAC-07: sign in through the app's browser sheet

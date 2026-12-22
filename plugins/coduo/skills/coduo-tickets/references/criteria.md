@@ -14,9 +14,9 @@ The same line elsewhere in the body is a warning.
   one can never pass. `protectedEdits` in the config is the owner's way to
   allow one.
 - **A person** (`human_in_criteria`). "Ask the owner", "sign-off", "wait for
-  the human", "approved by". Make the task `gate: before` or `gate: after`, or
-  say what the lane does instead ("any pixel change fails the lane"). Gated
-  tasks are not checked.
+  the human", "approved by". Say what the lane does instead ("any pixel change
+  fails the lane"), make the check a step in the Mac check, or make a decision
+  needed before the build `gate: before`. Gated tasks are not checked.
 - **The whole suite** (`whole_suite_in_criteria`). `check:all`, `test:all`,
   "the e2e suite passes", "all tests pass", or a `baselineChecks` command that
   is not in `defaultChecks`. The integrator runs the whole suite at every

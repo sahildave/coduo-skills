@@ -23,7 +23,8 @@ the user.
   `docs/starter-kit/decisions/prototypes-run-on-the-real-shell.md`.
 - **The epic runs in the cloud** unless the user says otherwise: Linux, with no
   Xcode, simulator or signing. If most of the code compiles only on a Mac, tell
-  the user now and propose running it there.
+  the user now and propose running it there. If they agree, write `Runs on: Mac`
+  above the `afk:` block, where `coduo-afk` looks for it.
 - **Ask which other epics are live** or about to start. Two epics running at
   once in separate checkouts cannot see each other, so an overlap shows up
   only as a merge conflict at the end. If any sibling is live, read its

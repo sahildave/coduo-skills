@@ -54,8 +54,9 @@ reasons:
 1. **Different executor.** The cloud builds; the Mac checks, once, at the end.
    Read `references/mac-check.md` before you slice. It says what a cloud ticket
    may hold, and puts every check that needs a Mac in one **Mac check** ticket.
-   Work only a human can do becomes a `gate` ticket. Each one-way door is
-   `gate: before`, because by `after` the lane has crossed it. A `gate: after`
+   Work a human must do before the build is a `gate: before` ticket, and so is
+   each one-way door, because by `after` the lane has crossed it. Anything to
+   check afterwards is a step in the Mac check. A `gate: after`
    ticket dispatches no builder and costs no baseline run.
 2. **Different release point.** Part of the work waits on something outside
    this epic (another epic's merge, a human provisioning step) and the rest
@@ -153,17 +154,14 @@ Changes ACT-01. Adds a row for the weekly goal.
   path in the tree (`docs/spikes/<slug>.md`) named in `## Allowed paths`, or
   becomes `gate: before`.
 - **The Mac check carries its own checklist**, in the form
-  `references/mac-check.md` gives, each step checked against the code. No builder
-  runs it. If a failed step is fixed on the epic branch outside the runner, the
-  checklist says to re-run `afk epic <n>` without `--accept` first, then
-  accept.
+  `references/mac-check.md` gives, each step checked against the code.
 - **Probes.** For each external service with no faithful local stand-in, a
   line in the Mac check names the probe against the real service.
 
 **Done when** the user approved a proposal with its baseline-run count,
 every child exists as an open sub-issue with the sections above, every epic
-story is cited, and every ungated child builds and passes on Linux (or the user
-chose to run this epic on the Mac).
+story is cited, and every ungated child can be built and checked on Linux (or
+the epic says `Runs on: Mac`).
 
 ## 3. Read the map back
 
@@ -189,7 +187,9 @@ against `/to-tickets`' "do not modify the parent".
 afk:
   version: 1
   branch: feat/203-stripe-subscriptions
-  max_parallel: 3
+  max_parallel: 2
+  stops:
+    207: last
   tasks:
     204:
       depends_on: []

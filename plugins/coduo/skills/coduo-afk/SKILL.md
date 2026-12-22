@@ -80,7 +80,8 @@ A request naming several epics belongs to `coduo-chief-of-staff`. A repo with no
 
 **Runs go to the cloud by default.** Read `cloud.md` now: it changes the preflight, Phase 3,
 who runs each `afk` command, and the merge. If an ungated ticket cannot build and pass on
-Linux, stop and name it. Run on this Mac, as below, only when the user says so.
+Linux, stop and name it. Run on this Mac, as below, only when the user or a
+`Runs on: Mac` line in the epic says so.
 
 ```bash
 gh issue view 232 --json number,title,body,state
@@ -136,7 +137,7 @@ It is free, deterministic, and runs before any branch exists. It checks the YAML
 - Depth 2 is the working target; depth 3 wants a reason. Integration is serialized, so a
   wider, shallower graph finishes sooner than more concurrency on a deep one.
 - `maxParallel` in config is a floor: the Runner raises it to the graph's root width. Report
-  the root width as the real lane count.
+  the root width as the real lane count, unless the epic's `max_parallel` caps it lower.
 
 On a refusal, quote it verbatim, name the field or child at fault, translate it with
 `refusals.md`, and stop.
