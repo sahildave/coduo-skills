@@ -26,9 +26,11 @@ Two cases:
 - **Interactive:** capture outside the checkout, in
   `${TMPDIR:-/tmp}/evidence/<repo>-<task-or-issue>/`, numbered by step
   (`03-after-save-crash.png`). Publish once the PR is open.
-- **AFK lane:** no PR exists yet. Save to `.agents/evidence/<task-or-issue>/`,
-  name the files in your report, and stop. The runner commits them, sweeps them
-  at close, and the Orchestrator publishes them (last section).
+- **AFK lane:** lanes do not publish. Save to `.agents/evidence/<task-or-issue>/`
+  at the repository root (in a monorepo, never under an app's folder: the
+  runner sweeps the root one only), name the files in your report, and stop.
+  The runner commits them, sweeps them at close, and the Orchestrator publishes
+  them (last section).
 
 ## Publish
 
