@@ -29,7 +29,8 @@ paths); if missing, use `node ~/code/projects/coduo-afk/afk.mjs` and say so once
   command.
 
 Read on demand: the runner's `docs/runbook.md` (a run going wrong) and `docs/closeout.md`;
-in this folder, `field-notes.md` (lessons from live runs; read its contents list before a
+in this folder, `cloud.md` (run the epic in a cloud session and finish it on the Mac),
+`field-notes.md` (lessons from live runs; read its contents list before a
 launch and open the matching section), `refusals.md` (each validation refusal) and `park.md`
 (park and resume).
 
@@ -76,6 +77,10 @@ A request naming several epics belongs to `coduo-chief-of-staff`. A repo with no
 - **Under a chief of staff**, your launch line says so and says how to ask it.
 
 ## Phase 0: Read the epic
+
+**Runs go to the cloud by default.** Read `cloud.md` now: it changes the preflight, Phase 3,
+who runs each `afk` command, and the merge. If an ungated ticket cannot build and pass on
+Linux, stop and name it. Run on this Mac, as below, only when the user says so.
 
 ```bash
 gh issue view 232 --json number,title,body,state
@@ -221,8 +226,10 @@ Runner reviews before acceptance. Hand commits during a walkthrough move the hea
 without `--accept` to get a fresh review, then accept. `--force` skips that and is the user's
 call. A later must-fix puts the gate back to `awaiting_acceptance`.
 
-To prepare a walkthrough for the user, brief a sub-agent "drive to the first credential
-prompt, enter nothing", never "do not sign in".
+An agent walks a `gate: after` checklist itself. A step reaches the user only with the five-part
+proof in `coduo-tickets`' `references/mac-check.md`; send back an entry without it.
+To prepare a proved step, brief a sub-agent "drive to the first credential prompt, enter
+nothing", never "do not sign in".
 
 Every report that stops for a human names the task, its title, what it blocks, and the
 exact command, filled in.

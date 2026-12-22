@@ -51,10 +51,12 @@ epic's wall clock.
 Start from one builder ticket for the whole epic. Split only for one of three
 reasons:
 
-1. **Different executor.** Work only a human can do or accept becomes a
-   `gate` ticket. Each one-way door is `gate: before`, because by `after` the
-   lane has crossed it. A `gate: after` ticket dispatches no builder and
-   costs no baseline run.
+1. **Different executor.** The cloud builds; the Mac checks, once, at the end.
+   Read `references/mac-check.md` before you slice. It says what a cloud ticket
+   may hold, and puts every check that needs a Mac in one **Mac check** ticket.
+   Work only a human can do becomes a `gate` ticket. Each one-way door is
+   `gate: before`, because by `after` the lane has crossed it. A `gate: after`
+   ticket dispatches no builder and costs no baseline run.
 2. **Different release point.** Part of the work waits on something outside
    this epic (another epic's merge, a human provisioning step) and the rest
    should land without it.
@@ -73,8 +75,8 @@ Everything else folds: small tickets, tickets that share files, per-layer
 splits, a ticket that exists only to go second.
 
 The proposal the user approves has a **Why separate** column naming reason
-1, 2 or 3 for every ticket past the first, and the line
-`Baseline runs: N (M before folding)`.
+1, 2 or 3 for every ticket past the first, a **Runs on** column (cloud or
+Mac), and the line `Baseline runs: N (M before folding)`.
 
 ### Keep the graph shallow
 
@@ -150,18 +152,18 @@ Changes ACT-01. Adds a row for the weekly goal.
   is `blocked`, with its dependants. A spike or audit writes its finding to a
   path in the tree (`docs/spikes/<slug>.md`) named in `## Allowed paths`, or
   becomes `gate: before`.
-- **A `gate: after` ticket carries its own checklist**, step by step, in the
-  form the human walks, each step checked against the code. No builder runs
-  it. If a failed step is fixed on the epic branch outside the runner, the
+- **The Mac check carries its own checklist**, in the form
+  `references/mac-check.md` gives, each step checked against the code. No builder
+  runs it. If a failed step is fixed on the epic branch outside the runner, the
   checklist says to re-run `afk epic <n>` without `--accept` first, then
   accept.
 - **Probes.** For each external service with no faithful local stand-in, a
-  criterion names the probe against the real service. If it needs real
-  credentials, it goes on a gate ticket.
+  line in the Mac check names the probe against the real service.
 
 **Done when** the user approved a proposal with its baseline-run count,
-every child exists as an open sub-issue with the sections above, and every
-epic story is cited.
+every child exists as an open sub-issue with the sections above, every epic
+story is cited, and every ungated child builds and passes on Linux (or the user
+chose to run this epic on the Mac).
 
 ## 3. Read the map back
 
@@ -215,10 +217,10 @@ Two optional top-level keys:
   `gate: before`, at least 10 characters. A task whose paths hit a door in
   `oneWayDoors:` needs one or the other (`one_way_door_ungated`).
 - `stops:` records the answer for each human stop: `park`, `last`, or
-  `"delegate: <condition>"` (quoted, condition at least 10 characters). It
-  is usually written when the run is planned (`coduo-afk`,
-  `coduo-chief-of-staff`). Write it here only when the user has already
-  answered.
+  `"delegate: <condition>"` (quoted, condition at least 10 characters). Write
+  `last` for the native ticket and the Mac check. Other stops are usually
+  answered when the run is planned (`coduo-afk`, `coduo-chief-of-staff`), so
+  write those here only when the user has already answered.
 
 Any other key, at either level, is `unknown_key`.
 
@@ -244,7 +246,8 @@ new children.
 
 ## Report
 
-- each child with its `depends_on` and split reason
+- each child with its `depends_on`, split reason and where it runs
+- the Mac check's step count, and each owner-only step with its proof
 - baseline runs, before and after folding
 - depth and blast radius from `afk validate`, and its exit status
 - work dropped as not product work, one line each

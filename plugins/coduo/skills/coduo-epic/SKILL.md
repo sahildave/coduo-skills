@@ -21,6 +21,9 @@ the user.
   against. With none, build one first with `coduo-product-prototype`; the
   ruling is `coduo-swiftui-factory`
   `docs/starter-kit/decisions/prototypes-run-on-the-real-shell.md`.
+- **The epic runs in the cloud** unless the user says otherwise: Linux, with no
+  Xcode, simulator or signing. If most of the code compiles only on a Mac, tell
+  the user now and propose running it there.
 - **Ask which other epics are live** or about to start. Two epics running at
   once in separate checkouts cannot see each other, so an overlap shows up
   only as a merge conflict at the end. If any sibling is live, read its
@@ -75,12 +78,16 @@ Add these to the PRD where they apply:
   fails. A door with no glob there is gated by nothing, so ask the user now
   to add one; `.afk-setup/` is theirs to edit. Either way, `coduo-tickets`
   makes the door's ticket `gate: before`.
+- **Seams that Linux can test.** Put rules, state, text and numbers behind a
+  plain function or a port, so the cloud proves them and the Mac only shows the
+  platform doing its part. Testing Decisions lists the proofs that need a Mac
+  together; an agent walks them in one ticket at the end.
 - **External services with no faithful local stand-in.** For each, Testing
   Decisions names the service and the probe that runs against the real one
   before the epic closes, so `coduo-tickets` can give it a home.
 
-**Done when** the user has agreed to the seams and every requirement passes
-the MVP test.
+**Done when** the user has agreed to the seams, every requirement passes the
+MVP test, and the proofs that need a Mac are listed.
 
 ## Phase 1: create the issue
 
@@ -113,6 +120,7 @@ cat >> "$TMPDIR/epic-203.md" <<'EOF'
 afk:
   version: 1
   branch: feat/203-stripe-subscriptions
+  max_parallel: 2
 ```
 EOF
 gh issue edit 203 --body-file "$TMPDIR/epic-203.md"
@@ -121,8 +129,9 @@ gh issue view 203 --json body -q .body | tail -12
 
 The block takes three keys at this stage:
 
-`version` and `branch` as above, and optionally `max_parallel`, an integer
-from 1 to 32, only when this epic needs a lower cap than `maxParallel` in the
+`version` and `branch` as above, and `max_parallel`, an integer from 1 to 32.
+A cloud machine takes 2, or 1 when the checks compile Rust. For an epic that runs
+on the Mac, leave it out unless it needs a lower cap than `maxParallel` in the
 config.
 
 Leave out `tasks:`. Each task key is a child issue number, and the children
