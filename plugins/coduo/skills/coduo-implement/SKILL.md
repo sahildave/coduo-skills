@@ -74,7 +74,8 @@ once. A bug, a migration, a repair chain and every AFK lane run them all.
     the build lacks, and what the build has that the board lacks. If nothing
     can run, say so; the diff is not a substitute.
 14. **UI change: capture before and after**, one screenshot per changed
-    screen. Read `references/evidence.md` for where they go and the PR table.
+    screen. Publish them as the PR's `evidence` artifact, never as commits.
+    Read `references/evidence.md` for the commands and the AFK lane case.
 15. **A fix ends in a lesson**, at the highest level that works:
     `structure` (make the mistake impossible to write), `rule` (a lint rule
     with a red fixture), `test`, `standard` (one line in the coding

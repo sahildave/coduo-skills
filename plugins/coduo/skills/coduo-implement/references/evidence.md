@@ -1,4 +1,4 @@
-# Evidence for a PR body
+# Evidence for a PR
 
 Pick the evidence class before you capture, keep it the same before and after
 the fix, and name it in the report so the reviewer knows why other artifacts
@@ -14,38 +14,74 @@ A diff that changes what a route or screen renders is `static-visual` at
 least: one capture on the base, one on the branch, for each changed route.
 `structural-runtime` is for changes nothing draws.
 
-## Where the files go
+## Where it goes
 
-Save images to `.agents/evidence/<task-or-issue>/`, numbered by step
-(`03-after-save-crash.png`). Keep the folder tracked while the work is open.
-The closeout removes it after merge.
+Evidence is published on the PR as an artifact named `evidence`, in the PR's
+**Artifacts** tab. Never commit a screenshot, recording or HTML report as
+evidence. Design baselines and test fixtures are product files, not evidence;
+they stay in the repo.
 
-In an AFK lane you stop here: the runner commits, and the PR body is not
-yours to write. Name the files in your report.
+Two cases:
 
-## The PR table
+- **Interactive:** capture outside the checkout, in
+  `${TMPDIR:-/tmp}/evidence/<repo>-<task-or-issue>/`, numbered by step
+  (`03-after-save-crash.png`). Publish once the PR is open.
+- **AFK lane:** no PR exists yet. Save to `.agents/evidence/<task-or-issue>/`,
+  name the files in your report, and stop. The runner commits them, sweeps them
+  at close, and the Orchestrator publishes them (last section).
 
-Interactive only. Commit the screenshots, push, and take the sha of the
-commit that added them (`git rev-parse HEAD`, again after any amend or later
-evidence commit). Then:
+## Publish
+
+`gh pr-artifact` is GitHub's own extension. If it is missing:
+`gh extension install github/gh-pr-artifact`.
+
+Write `report.md` next to the images:
 
 ```markdown
+**Class:** static-visual. **Screens:** Settings.
+
 | Before (`main`, `<sha>`) | After (this branch, `<sha>`) |
 | :---: | :---: |
-| <img src="https://github.com/<owner>/<repo>/blob/<sha>/.agents/evidence/<id>/<before>.png?raw=true" width="380" alt="failing state"> | <img src="https://github.com/<owner>/<repo>/blob/<sha>/.agents/evidence/<id>/<after>.png?raw=true" width="380" alt="fixed state"> |
+| ![Save button hidden](./01-before.png) | ![Save button visible](./02-after.png) |
 ```
 
-- Use the sha, not the branch name. A branch URL 404s once the branch is
-  deleted; a sha URL keeps working after the folder is removed.
-- Use the `blob/<sha>/…?raw=true` form, not `raw.githubusercontent.com`. On
-  a private repo the raw host gets no viewer session and the image renders
-  blank.
-- Use an `<img>` tag. A bare image URL renders as a link.
-
-Check each file landed:
+After the last push:
 
 ```bash
-gh api "repos/<owner>/<repo>/contents/<path>?ref=<sha>" -q .size
+gh pr-artifact publish <pr-url> --name evidence --body-file report.md \
+  --attach 01-before.png --attach 02-after.png
+gh pr-artifact list <pr-url> --json number,name,commitOid,url
 ```
 
-Anonymous `curl` 404s on a private repo, so it proves nothing there.
+Put the url in the PR body as `[Evidence](<url>)`. A bare link is shortened to
+the PR number and loses the artifact.
+
+- Use `![alt](./file.png)`. An `<img src="./file.png">` tag is not rewritten
+  and shows a broken image.
+- 50 attachments per command. Images up to 10 MB, videos up to 10 MB when the
+  repo owner is on GitHub's free plan. More than that: one artifact per screen.
+- An interactive report is one HTML file with its images as `data:` URIs:
+  `gh pr-artifact publish <pr-url> report.html`. `--attach` is refused for HTML.
+- On a public repo everyone can see the artifact. Keep private data out.
+
+An artifact belongs to the commit it was published at, and a later push marks it
+Outdated. If the new commits change what the evidence shows, capture and publish
+again under the same name. If they do not, move it to the head:
+`gh pr-artifact edit <pr-url> evidence --commit <head-sha>`.
+
+## Publish an AFK epic's evidence
+
+The close sweep has removed the files from the branch, so read them from the
+commit before it. On the run branch, with `<base>` as the PR's base:
+
+```bash
+dir=$(mktemp -d)
+sweep=$(git log -1 --first-parent --diff-filter=D --format=%H origin/<base>..HEAD -- .agents/evidence)
+src=${sweep:+$sweep^}; src=${src:-HEAD}
+git diff -z --name-only --diff-filter=AM "origin/<base>...$src" -- .agents/evidence |
+  xargs -0 git archive "$src" -- | tar -x -C "$dir"
+```
+
+`$dir` empty means the epic captured nothing: publish nothing and say so.
+Otherwise publish one artifact per task that has images, named
+`evidence <task>`, and link each in the resolution comment.

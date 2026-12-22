@@ -92,6 +92,6 @@ Push only when the gate is green and the user asked. Report:
 - docs updated
 - each removal put to the user, with its rule
 - each behaviour break left red, with its test
-- before/after screenshots of every route whose rendering changed, on the PR as
-  the side-by-side table in `coduo-implement`'s `references/evidence.md` (blob
-  `?raw=true` URLs). Evidence only; it blocks nothing.
+- before/after screenshots of every route whose rendering changed, as the PR's
+  `evidence` artifact (`coduo-implement`'s `references/evidence.md`). Evidence
+  only; it blocks nothing.

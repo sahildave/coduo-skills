@@ -265,8 +265,10 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
 6. **If step 5 committed anything, rerun the review:** `cd <epic checkout> && afk close
    --redo 232`. The `review-at-head` guardrail reads only a review at the branch head. Give
    a fate to anything the new review raises; no second fix pass runs.
-7. **Post one resolution comment on the PR.** Link the runner's "Closeout fixes" comment and
-   tabulate only the rest: finding, fate, and sha, reason or issue. End it with the review
+7. **Publish the lanes' evidence, then post one resolution comment on the PR.** The commands
+   are the last section of `coduo-implement`'s `references/evidence.md`: the close sweep took
+   the images off the branch, and they belong on the PR as artifacts. In the comment, link
+   each artifact and the runner's "Closeout fixes" comment, and tabulate only the rest: finding, fate, and sha, reason or issue. End it with the review
    marker so `coduo-land-pr` does not review the epic a second time:
    `<!-- coduo-land-pr:reviewed <head-sha> -->`, where `<head-sha>` comes from
    `gh pr view <pr> --json headRefOid -q .headRefOid`. Read it back with
