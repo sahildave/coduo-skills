@@ -257,7 +257,10 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
 4. **Check each fixed finding's lesson** in the runner's "Closeout fixes" comment. Send back
    a thin `none`, and a lint rule without red and green fixtures. Treat a diff that edits an
    existing lesson rule, its fixtures or a suppression as a loosening.
-5. **Fix what has no fate yet**, in one sub-agent on the epic branch running
+5. **Run the bug review, then fix what has no fate yet.** Do Step 1c of `coduo-land-pr`
+   on the PR first (`afk merge` does not run it), so its confirmed bugs join this one fix
+   pass instead of stopping you. `afk fate` does not know them: give their fates in the step 7
+   comment. Do not hand over the merge while one of its blockers is unfixed. Fix in one sub-agent on the epic branch running
    `/coduo-implement` with the repo's `roles.implementer` skills and that role's `notes`
    verbatim. Code the ticket never asked for gets deleted, not polished. Then run
    `/code-review` over that fix commit alone, since it is the least-reviewed code on the
@@ -281,13 +284,13 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
    merged by hand and says "merged", run `/coduo-land-pr`.
 
 **Done when** every finding has a fate in `.afk/fates/232.jsonl`, the resolution comment's
-URL is in your report, and the user has the merge command or `afk merge` has run.
+and bug review's URLs are in your report, and the user has the merge command or `afk merge` has run.
 
 ## Final report
 
 Epic, branch, base and whether the branch was new; depth and blast radius as `afk validate`
 printed them; the instruction string read back from state, or "none", with any refused clause
 and its rewrite; running, gated and waiting tasks by name; each human gate with its
-filled-in command; and at closeout, fates per kind, the resolution comment URL and the
+filled-in command; and at closeout, fates per kind, the resolution comment and bug review URLs and the
 `afk merge` guardrail lines. `passed` means the checks passed; the closeout review is where
 code gets read.
