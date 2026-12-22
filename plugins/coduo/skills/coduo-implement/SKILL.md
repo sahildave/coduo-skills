@@ -1,6 +1,6 @@
 ---
 name: coduo-implement
-description: "Implement a spec or a set of tickets, in an interactive session or an AFK implementer lane. Use instead of `implement`. Adds checks that the result works for a user: experience criteria, no dropped data, no silent stubs, verification shown with real output, and a lesson for every fix."
+description: "Implement a spec or a set of tickets, in an interactive session or an AFK implementer lane. Use instead of `implement`. Adds checks that the result works for a user: experience criteria, no dropped data, no silent stubs, verification shown with real output, and a lesson for every bug fix."
 disable-model-invocation: false
 ---
 
@@ -51,6 +51,10 @@ instead of guessing silently.
 
 ## Verify
 
+**A small interactive fix** (copy, spacing, config, a rename, a few lines whose
+result is plain to see) skips steps 11 and 15: run the tests for what changed,
+once. A bug, a migration, a repair chain and every AFK lane run them all.
+
 10. **Prune the comments you added** with `coduo-no-comments` on your diff,
     before the checks below, so they run on the final code.
 11. **Show red, then green.** Paste real output of the test failing without
@@ -80,7 +84,10 @@ instead of guessing silently.
 
 ## Finish
 
-Interactive: run the full suite once and `/code-review`, commit the fix,
+Small interactive fix: run the full suite once and commit. Leave `/code-review`
+to `coduo-land-pr`.
+
+Any other interactive change: run the full suite once and `/code-review`, commit the fix,
 then commit each `structure` or `rule` lesson on its own (`lesson: <id>`), so
 reverting the fix leaves the guard.
 
