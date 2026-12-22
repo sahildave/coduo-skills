@@ -1,8 +1,8 @@
 # Cloud tickets and the Mac check
 
 An epic is built in a Claude Code cloud session: Linux, no Xcode, no simulator,
-no signing, no secrets. Everything that needs a Mac waits for the end, so the
-cloud finishes every other ticket first.
+no signing, no secrets. No cloud ticket waits for work that needs a Mac, so the
+cloud can finish them all.
 
 ## Which ticket a piece of work goes in
 
@@ -21,16 +21,15 @@ cloud finishes every other ticket first.
   `.afk-setup/config.yaml`: the runner adds the config's checks at every merge,
   so a ticket's `checks:` cannot remove a Mac-only one. That is a config fix for
   the user, such as `test "$(uname)" != Darwin || <command>`.
-- **A check wanted halfway is still a step at the end.** Keep the values it may
-  change in one place, so a late change is small. If a wrong answer would throw
-  away most of the epic, settle it with a prototype before the epic.
+- **A check wanted halfway is still a step in the Mac check.** Keep the values
+  it may change in one place, so a late change is small. If a wrong answer would
+  throw away most of the epic, settle it with a prototype before the epic.
 - A smoke script is written in the cloud ticket and run in the Mac check.
 
 ## The Mac check ticket
 
 One per epic, `gate: after`, titled `Check <epic> on a Mac`, blocked by every
-ticket that blocks nothing else. An agent walks it in one sitting. Its body adds
-these to the usual sections:
+ticket that blocks nothing else. Its body adds these to the usual sections:
 
 ```markdown
 ## Set up first
@@ -49,14 +48,33 @@ None proved yet. <Or a link to an earlier walk's proof.>
 ## Acceptance criteria
 
 - Every checklist line has its evidence in one comment on this ticket. A line with
-  no pass has an owner-only proof there. A step that fails is fixed and walked
-  again, never handed over.
+  no pass has an owner-only proof there, or is marked unchecked with what was
+  tried. A step that fails is fixed, and only the lines the fix can affect are
+  walked again, then the full simulator run once on the final head, never handed over.
 ```
+
+Leave out the simulator clause when the check has no iPhone app.
 
 Each line is one action and what must then be true. In the `afk:` block, give
 the native ticket and the Mac check `stops: <id>: last`. `afk validate` then
 refuses the epic if an ungated ticket waits behind either. Show both lines in the
 proposal, because `last` counts as the user's answer.
+
+How to walk it, while the repo's own `docs/testing.md` still decides what each PR
+needs:
+
+- **Start early.** Once a ticket has landed on the epic branch, prepare the setup
+  (builds, deploys, accounts) and walk the lines that depend only on landed work.
+  A line that depends on unfinished work waits for the end.
+- **Merge main into the epic branch once**, at the start of the final check, not
+  after every fix.
+- **After a fix, walk again only the lines it can affect:** what the diff touches,
+  plus the rows the repo's release-gates script reopens, where it has one. Then do
+  one full simulator run on the final head.
+- **Spend 15 minutes at most on one blocked step.** Then mark it unchecked, with
+  what was tried, and go on.
+- **Keep every line that never ran in the signed app**, and give one walk to one
+  agent when its lines share test accounts.
 
 ## Owner-only steps need proof
 
