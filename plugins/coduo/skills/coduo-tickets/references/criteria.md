@@ -14,9 +14,9 @@ The same line elsewhere in the body is a warning.
   one can never pass. `protectedEdits` in the config is the owner's way to
   allow one.
 - **A person** (`human_in_criteria`). "Ask the owner", "sign-off", "wait for
-  the human", "approved by". Make the task `gate: before` or `gate: after`, or
-  say what the lane does instead ("any pixel change fails the lane"). Gated
-  tasks are not checked.
+  the human", "approved by". Say what the lane does instead ("any pixel change
+  fails the lane"), make the check a step in the Mac check, or make a decision
+  needed before the build `gate: before`. Gated tasks are not checked.
 - **The whole suite** (`whole_suite_in_criteria`). `check:all`, `test:all`,
   "the e2e suite passes", "all tests pass", or a `baselineChecks` command that
   is not in `defaultChecks`. The integrator runs the whole suite at every
@@ -37,8 +37,9 @@ the diff must show.
 - **Evidence is a committed file on the branch**: a test, a fixture, a doc.
   The closeout reads the branch, so a criterion that cites the lane report,
   the PR body or pasted output ends `unknown` every run.
-- **A live service, a secret, hardware or the owner** goes on a gate ticket,
-  not a lane ticket.
+- **Linux can check it.** A Mac, a simulator, a live service, a secret or a
+  device goes in the Mac check (`mac-check.md`), not a lane ticket. The native
+  ticket alone runs its own compile and tests on the Mac.
 - **A named command is one a gate runs**: in `defaultChecks` or
   `integrationChecks` in `.afk-setup/config.yaml`, or in the task's
   `checks:`. A command no gate runs is never verified.
@@ -66,11 +67,11 @@ the diff must show.
   banner draws exactly two buttons, Re-push and Stop Mirroring") in `checks`
   is stronger. Keep the inventory beside it.
 - **A control criterion is a state change.** A drawn button wired to an empty
-  closure passes the snapshot and the accessibility tree. Drive the built
-  app and assert the state moved (`agent-device click <target> --settle`,
-  then `wait text` or `is` on the result, or an XCUITest). The fallback a
-  lane can always run: the handler has a non-test call site, shown by
-  `grep -n <handler>`.
+  closure passes the snapshot and the accessibility tree. The Mac check
+  drives the built app and asserts the state moved (`agent-device click <target>
+  --settle`, then `wait text` or `is` on the result, or an XCUITest). In a cloud
+  ticket, use a component test that mounts the real root, or at least show that
+  the handler has a non-test call site with `grep -n <handler>`.
 - **Lock the environment before recording baselines.** Appearance, locale,
   timezone, clock and display scale all reach the renderer. A child that
   records its own baseline in an unpinned environment can record the bug as
