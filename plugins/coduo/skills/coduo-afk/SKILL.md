@@ -273,7 +273,8 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
    `<!-- coduo-land-pr:reviewed <head-sha> -->`, where `<head-sha>` comes from
    `gh pr view <pr> --json headRefOid -q .headRefOid`. Read it back with
    `gh pr view <pr> --json comments --jq '.comments[-1].url'`.
-8. **Hand over the merge.** Run `afk merge 232 --root=<epic checkout> --dry-run` and give
+8. **Hand over the merge.** First do Step 1c of `coduo-land-pr` (the bug review) on the PR:
+   `afk merge` does not run it, and an open blocker from it stops here. Then run `afk merge 232 --root=<epic checkout> --dry-run` and give
    the user its `PASS|FAIL|WAIT` lines and the command without `--dry-run`. Run `afk merge`
    before `afk finish`, which removes the state it reads. When the user says "merge it",
    run it: it merges, probes health and lands the PR (issues closed, branch deleted, lanes

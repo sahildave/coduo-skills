@@ -46,34 +46,14 @@ PR comments:
 gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:reviewed [0-9a-f]*'
 ```
 
-- A marker naming the current head SHA: reviewed, go to Step 2.
+- A marker naming the current head SHA: reviewed, go to Step 1c.
 - No marker, or a marker naming an older SHA (commits landed after the
   review — the newest commit is the least reviewed): start a fresh sub-agent
   that runs `/code-review` against the PR's base branch, with the PR number,
   head SHA and linked issues in its brief. `code-review` is vendored and
   posts nothing; this skill posts its report as a PR comment ending in
   `<!-- coduo-land-pr:reviewed <head-sha> -->`.
-- **A risky PR also gets Claude Code's built-in bug review**, at the same time as
-  that sub-agent. Risky means billing or entitlements, auth, a data migration, a
-  repair chain (a fix to a recent fix), or an AFK epic. Skip it for any other PR.
-  Call it `/review`: a local `code-review` skill hides the built-in one's usual name.
-  It reads files from the checkout, so run it in a clean worktree whose HEAD is the
-  head SHA: the PR's own, or a detached one you remove afterwards. Fetch the base
-  first, and run it in the background (about 3 minutes):
-
-  ```bash
-  cd <worktree> && nice -n 19 claude -p "/review high $(git merge-base origin/<base> <head-sha>)...<head-sha>" \
-    --model opus --permission-mode auto \
-    --disallowedTools Edit Write "Bash(gh:*)" \
-    --append-system-prompt "Read-only review on a shared machine. Read code and git only: no builds, tests or simulators." \
-    < /dev/null > <scratch-file>
-  ```
-
-  Its findings are unverified, so check each one against the code before you
-  repeat it. A confirmed bug that a normal user would hit is a blocker. Put the
-  other confirmed ones in the same PR comment, under "Bug review", and drop the
-  false ones. If the command fails, say so in the comment and the report.
-- Where the repo has `docs/feature-map.md`, the sub-agent's brief also asks for the
+- Where the repo has `docs/feature-map.md`, the brief also asks for the
   journey IDs the diff changes, or "none, because …". A changed behaviour with
   no row, or a row whose proof runs only on a stand-in (fixtures, fakes, test
   ads, a local stub) and names nothing that checks the real thing, is a
@@ -81,8 +61,7 @@ gh pr view <n> --json comments -q '.comments[].body' | grep -o 'coduo-land-pr:re
 - The review names a blocker (a Spec miss or a Standards violation it marks
   must-fix): stop before Step 2, list the blockers, and wait. Nits go in the
   comment and do not stop the merge. One review per head SHA: after a fix
-  pass, review only the new commits (both reviews start at the last reviewed
-  SHA), and merge on that — do not loop.
+  pass, review only the new commits, and merge on that — do not loop.
 
 Then check the evidence. `gh pr-artifact list <n> --commit all --json name,commitOid`
 shows each artifact's commit (`evidence`, or one `evidence <task>` per task of an
@@ -93,6 +72,41 @@ A diff that changes a screen and has no evidence artifact gets one line in the
 report; it does not stop the merge.
 
 **Done when** the head SHA carries a marker and no blocker is open.
+
+## Step 1c — Bug review, for a risky PR
+
+Risky means billing or entitlements, auth, a data migration, a repair chain (a
+fix to a recent fix), or an AFK epic. Skip this step for any other PR, and for
+one already `MERGED`. The Step 1b marker does not cover it: an AFK closeout posts
+that one without a bug review. Start it alongside the Step 1b review.
+
+Look for `coduo-land-pr:bug-review <head-sha>` in the PR comments. If it is there,
+stop on any open blocker its comment lists, else go to Step 2. If it is not, run
+Claude Code's built-in review once, in the background (about 3 minutes). Call it
+`/review`: a local `code-review` skill hides the built-in one's usual name. It
+reads files from the checkout, so run it in a clean worktree at the head SHA: the
+PR's own, or `git worktree add --detach ~/code/worktrees/<repo>/session/review-<n>
+<head-sha>`, removed afterwards.
+
+```bash
+cd <worktree> && git fetch origin <base> &&
+base=$(git merge-base origin/<base> <head-sha>) &&
+nice -n 19 claude -p "/review high $base...<head-sha>" \
+  --model opus --permission-mode auto \
+  --disallowedTools Edit Write "Bash(gh:*)" "Bash(git push:*)" "Bash(git commit:*)" \
+    "Bash(git checkout:*)" "Bash(git switch:*)" "Bash(git reset:*)" "Bash(git stash:*)" \
+  --append-system-prompt "Read-only review on a shared machine. Read code and git only: no builds, tests or simulators." \
+  < /dev/null > <scratch-file>
+```
+
+Its findings are unverified: check each one against the code and drop the false
+ones. A confirmed bug that a normal user would hit is a blocker. Post the
+confirmed findings, blockers first, as a PR comment ending in
+`<!-- coduo-land-pr:bug-review <head-sha> -->`, then stop if there is a blocker.
+If the command fails, post no marker, stop, and tell the user why.
+
+**Done when** the PR is not risky, or the head SHA carries the bug-review marker
+and no blocker is open.
 
 ## Step 2 — Merge, only when told
 
@@ -111,9 +125,9 @@ report; it does not stop the merge.
   always when it has none. A check with a `run` command costs real time and
   money, so the order is: update the branch, review, run, merge.
   1. If the base gained commits on the check's `paths`, merge the base into the
-     branch, push, and review the new commits (Step 1b). Other changes on the
+     branch, push, and review the new commits (Steps 1b and 1c). Other changes on the
      base need no update and no new run.
-  2. Once the head carries the marker and no blocker is open, look at
+  2. Once Steps 1b and 1c are done, look at
      `gh pr checks <n>` for a run already going. If there is none, wait for
      the other listed statuses to be green, then start `run` once, with
      `<branch>` set to the PR's head branch.
@@ -241,7 +255,7 @@ and gave the reason.
 
 Four lines per PR:
 - **Review:** link to the review comment, or "already reviewed at <sha>",
-  and whether the bug review ran.
+  plus the bug review's link, or "not risky".
 - **Merged:** PR link, merge method, short SHA (or "already merged").
 - **Issues:** closed, as links; still open, each with its reason; follow-ups
   already filed.
