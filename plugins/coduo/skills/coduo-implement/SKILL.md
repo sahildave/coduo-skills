@@ -1,6 +1,6 @@
 ---
 name: coduo-implement
-description: "Implement a spec or a set of tickets, in an interactive session or an AFK implementer lane. Use instead of `implement`. Adds checks that the result works for a user: experience criteria, no dropped data, no silent stubs, verification shown with real output, and a lesson for every fix."
+description: "Implement a spec or a set of tickets, in an interactive session or an AFK implementer lane. Use instead of `implement`. Adds checks that the result works for a user: experience criteria, no dropped data, no silent stubs, verification shown with real output, and a lesson for every bug fix."
 disable-model-invocation: false
 ---
 
