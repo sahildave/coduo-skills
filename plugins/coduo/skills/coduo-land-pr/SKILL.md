@@ -78,18 +78,20 @@ report; it does not stop the merge.
 Risky means billing or entitlements, auth, a data migration, a repair chain (a
 fix to a recent fix), or an AFK epic. Skip this step for any other PR, and for
 one already `MERGED`. The Step 1b marker does not cover it: an AFK closeout posts
-that one without a bug review. Start it alongside the Step 1b review.
+that one too.
 
-Look for `coduo-land-pr:bug-review <head-sha>` in the PR comments. If it is there,
-stop on any open blocker its comment lists, else go to Step 2. If it is not, run
-Claude Code's built-in review once, in the background (about 3 minutes). Call it
-`/review`: a local `code-review` skill hides the built-in one's usual name. It
-reads files from the checkout, so run it in a clean worktree at the head SHA: the
-PR's own, or `git worktree add --detach ~/code/worktrees/<repo>/session/review-<n>
-<head-sha>`, removed afterwards.
+Look for a `coduo-land-pr:bug-review <sha>` marker in the PR comments. One bug
+review per PR: a marker at any SHA counts, because Step 1b reviews the commits
+after it. Stop if a blocker in its comment is still unfixed, else go to Step 2.
+
+With no marker, run Claude Code's built-in review in the background (about 3
+minutes). Call it `/review`: a local `code-review` skill hides the built-in one's
+usual name. It reads files from the checkout, so give it a throwaway worktree.
 
 ```bash
-cd <worktree> && git fetch origin <base> &&
+git fetch origin <base> pull/<n>/head &&
+git worktree add --detach ~/code/worktrees/<repo>/session/review-<n> <head-sha> &&
+cd ~/code/worktrees/<repo>/session/review-<n> &&
 base=$(git merge-base origin/<base> <head-sha>) &&
 nice -n 19 claude -p "/review high $base...<head-sha>" \
   --model opus --permission-mode auto \
@@ -99,14 +101,15 @@ nice -n 19 claude -p "/review high $base...<head-sha>" \
   < /dev/null > <scratch-file>
 ```
 
-Its findings are unverified: check each one against the code and drop the false
+Remove that worktree afterwards. The findings are unverified: check each one against the code and drop the false
 ones. A confirmed bug that a normal user would hit is a blocker. Post the
 confirmed findings, blockers first, as a PR comment ending in
 `<!-- coduo-land-pr:bug-review <head-sha> -->`, then stop if there is a blocker.
-If the command fails, post no marker, stop, and tell the user why.
+If the output holds no findings list (an empty `[]` is a clean pass), the review
+did not run: post no marker, stop, and tell the user why.
 
-**Done when** the PR is not risky, or the head SHA carries the bug-review marker
-and no blocker is open.
+**Done when** the PR is not risky or already merged, or it carries a bug-review
+marker and no blocker is open.
 
 ## Step 2 — Merge, only when told
 
@@ -125,7 +128,7 @@ and no blocker is open.
   always when it has none. A check with a `run` command costs real time and
   money, so the order is: update the branch, review, run, merge.
   1. If the base gained commits on the check's `paths`, merge the base into the
-     branch, push, and review the new commits (Steps 1b and 1c). Other changes on the
+     branch, push, and review the new commits (Step 1b). Other changes on the
      base need no update and no new run.
   2. Once Steps 1b and 1c are done, look at
      `gh pr checks <n>` for a run already going. If there is none, wait for
@@ -255,7 +258,7 @@ and gave the reason.
 
 Four lines per PR:
 - **Review:** link to the review comment, or "already reviewed at <sha>",
-  plus the bug review's link, or "not risky".
+  plus the bug review's link, "not risky" or "already merged".
 - **Merged:** PR link, merge method, short SHA (or "already merged").
 - **Issues:** closed, as links; still open, each with its reason; follow-ups
   already filed.
