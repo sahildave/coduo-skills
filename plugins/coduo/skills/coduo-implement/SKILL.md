@@ -92,6 +92,9 @@ Any other interactive change: run the full suite once and `/code-review`, commit
 then commit each `structure` or `rule` lesson on its own (`lesson: <id>`), so
 reverting the fix leaves the guard.
 
+When a runner gate or a merge check will run on this commit (an epic branch, a closeout
+fix), run only the tests for what changed; that gate is the full run.
+
 AFK lane: run only the required checks, write the report, and stop. If the
 lane prompt asks for a `LESSON:` line, use its format. It knows only `rule`,
 `standard` and `none`, so write `structure` or `test` as
