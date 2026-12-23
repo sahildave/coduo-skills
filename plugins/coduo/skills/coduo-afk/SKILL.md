@@ -270,7 +270,8 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
    pass instead of stopping you. `afk fate` does not know them: give their fates in the step 7
    comment. Do not hand over the merge while one of its blockers is unfixed. Fix in one sub-agent on the epic branch running
    `/coduo-implement` with the repo's `roles.implementer` skills and that role's `notes`
-   verbatim. Code the ticket never asked for gets deleted, not polished. Then run
+   verbatim. It runs only the tests for its change; `afk close --redo` in step 6 runs the
+   full gate. Code the ticket never asked for gets deleted, not polished. Then run
    `/code-review` over that fix commit alone, since it is the least-reviewed code on the
    branch. One fix pass and one review; after that the check is the user's.
 6. **If step 5 committed anything, rerun the review:** `cd <epic checkout> && afk close
