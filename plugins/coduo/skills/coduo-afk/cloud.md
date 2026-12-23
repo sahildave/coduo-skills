@@ -92,7 +92,8 @@ on 22 and 23 December 2026. Load the tool with `ToolSearch` `select:RemoteTrigge
    The far date only satisfies the API, and `"enabled": false` keeps it from firing the task.
    Without `mcp_connections`, the run gets every connector of the account. To give it only
    some, list them beside `name`:
-   `"mcp_connections": [{"connector_uuid": "…", "name": "…", "url": "…"}]`.
+   `"mcp_connections": [{"connector_uuid": "…", "name": "…", "url": "…"}]`. `get` on a task
+   made without the key shows these values for every connector.
 5. Write each `trig_…` id where a later session will find it, such as the handoff.
 
 **The brief** stands alone, because the run sees nothing else. Besides the points in
@@ -116,7 +117,8 @@ or releases or accepts a gate without the owner's word.
 
 **One epic after another.** A cloud run cannot start a task made with `RemoteTrigger`:
 `fire_trigger` answers "Agents can only fire routines they created". Fire the second epic
-from your machine, or brief the first run to do both, the second in a separate clone.
+from your machine, or brief the first run to do both, the second in a separate clone (no
+run has finished two epics that way yet).
 
 To start at a set time with this Mac off, set `"enabled": true`, put the real time in
 `run_once_at` and do not call `run`. This is the API's documented use; no epic has been
