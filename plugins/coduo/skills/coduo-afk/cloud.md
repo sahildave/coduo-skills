@@ -40,7 +40,7 @@ runner's `docs/cloud.md`, launch the epic as that page says with the exact
 - Report the PR, each ticket's state and each finding's fate.
 
 Follow the run from the PR's commits and comments. `afk ps` and `afk status` on
-the Mac cannot see it, so arm no check-in. Once a ticket's commit is on the epic branch,
+the Mac cannot see it, so arm no check-in once a builder has started. Once a ticket's commit is on the epic branch,
 the Mac may prepare the setup and walk the Mac check lines that need only landed work, as
 `mac-check.md` says. Push nothing while the cloud session runs: record what passed, and
 any fault, on the Mac check ticket. The rest of the Mac part starts when the cloud
@@ -50,17 +50,22 @@ session has reported.
 
 The desktop app refuses `start_session` on a turn the owner did not start. A cloud
 scheduled task has no such limit: create one per epic while the owner is present, then
-fire it from any later turn. Three epics started this way on 22 and 23
-December 2026. Load the tool with `ToolSearch` `select:RemoteTrigger`.
+fire it from any later turn. Four epics were built this way on 22 and 23 December 2026.
+Load the tool with `ToolSearch` `select:RemoteTrigger`.
 
 **While the owner is present**
 
 1. Set the cloud environment up as the runner's `docs/cloud.md` says. For its
-   `environment_id`, `list` the scheduled tasks and copy the id from one that ran on it.
-2. Ask for approval by name: "Create cloud scheduled tasks for epics #A and #B in
-   <owner/repo>, which I fire when each can run?" Without it, auto mode refuses `create`.
-   After a refusal, ask; do not try another route.
-3. `create` one task per epic:
+   `environment_id`, `list` the scheduled tasks and copy the id from one that ran on it. If
+   none has, the `schedule` skill lists the environments with their ids.
+2. Pass the plan review: `afk validate <n> --unattended --plan-review`, with every finding
+   settled. The cloud run does its own review at launch and stops if it refuses. It refused
+   three of the four epics at first.
+3. Ask for approval by name: "Create cloud scheduled tasks for epics #A and #B in
+   <owner/repo>, which I fire when each can run, and may I read those runs' logs?" Without
+   it, auto mode refuses `create` and can refuse `get_run_log`. After a refusal, ask; do not
+   try another route.
+4. `create` one task per epic:
 
    ```json
    {
@@ -69,46 +74,52 @@ December 2026. Load the tool with `ToolSearch` `select:RemoteTrigger`.
      "run_once_at": "<a date weeks away, UTC>",
      "job_config": {"ccr": {
        "environment_id": "env_…",
+       "product_surface": "PRODUCT_SURFACE_CODE_REMOTE",
        "session_context": {
          "model": "claude-opus-5-6",
          "sources": [{"git_repository": {"url": "https://github.com/<owner>/<repo>"}}],
          "allowed_tools": ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Skill", "Task", "Monitor"]
        },
        "events": [{"data": {
-         "uuid": "<new uuid>", "session_id": "", "type": "user", "parent_tool_use_id": null,
+         "uuid": "<new lowercase uuid>", "session_id": "", "type": "user", "parent_tool_use_id": null,
          "message": {"role": "user", "content": "<the brief>"}
        }}]
      }}
    }
    ```
 
-   The far date only satisfies the API. Every connector of the account is attached to the
-   task. If the run needs none, `update` it with `{"clear_mcp_connections": true}`, as the
-   create response says (not tried yet).
-4. Keep each `trig_…` id in the authorizations file or the handoff.
+   The far date only satisfies the API. The run gets every connector of the account. If the
+   owner wants none, add `"clear_mcp_connections": true` beside `name` (not tried yet).
+5. Write each `trig_…` id where a later session will find it, such as the handoff.
 
 **The brief** stands alone, because the run sees nothing else. Besides the points in
 section 2, it holds: what must already be on the base, checked first, or report and stop;
 the setup and the plugins to install at user scope; the exact launch command; which tickets
-belong to the Mac; and that it never accepts a gate, merges, deploys or edits a ticket to get
-past a refusal.
+belong to the Mac; and that it never merges, deploys, edits a ticket to get past a refusal,
+or releases or accepts a gate without the owner's word.
 
 **When the epic can run**
 
 1. Reread the brief against the base. If something merged since, `update` it: send the whole
    `job_config`, since the prompt sits inside it.
-2. `run` with the `trigger_id`. The answer holds the run's `session_id` (`cse_…`).
-3. Read the first minutes with `get_run_log`. A brief or a ticket that preflight or the plan
-   review refuses stops the run there.
-4. When the epic has merged, `update` with `{"enabled": false}`, or the far date fires it again.
+2. `run` with the `trigger_id`. The answer holds the run's `session_id` (`cse_…`). Then
+   `update` with `{"enabled": false}`, or the far date fires it again. `run` still works on
+   a disabled task.
+3. Read `get_run_log` until it shows the plan review passed and a builder started, or the
+   run's last message. This is the one check-in a cloud run needs, because a refused run
+   makes no PR. `list_runs` shows `active` and `idle` for a refused run and a healthy one
+   alike: one refused epic was reported as building for almost six hours.
+4. After a refusal, get the ticket fixed under the owner's rules for ticket edits, then
+   `run` the same task again.
 
 To start at a set time with this Mac off, put the real time in `run_once_at` and do not call
 `run`. This is the API's documented use; no epic has been started that way yet.
 
-**What still needs the owner.** `RemoteTrigger` cannot send a message to a run. One that asks a
-question waits until the owner answers it at claude.ai/code, as one did over a refused plan.
-So settle every question before he leaves, with `afk validate <n> --unattended` and the plan
-review.
+**Talking to the run.** `SendMessage` to `session_…`, the run's id with `cse_` replaced,
+reaches it: use it for a status question or an instruction such as pushing a side branch. It
+cannot message back, so read the answer in `get_run_log`. A run may refuse to take a relayed
+message as the owner's approval, so a gate, or a question only the owner can settle, needs
+the owner to type in the run at claude.ai/code.
 
 ## 3. Finish on the Mac
 
