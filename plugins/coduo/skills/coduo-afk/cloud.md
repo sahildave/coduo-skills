@@ -50,14 +50,16 @@ session has reported.
 
 The desktop app refuses `start_session` on a turn the owner did not start. A cloud
 scheduled task has no such limit: create one per epic while the owner is present, then
-fire it from any later turn. Four epics were built this way on 22 and 23 December 2026.
-Load the tool with `ToolSearch` `select:RemoteTrigger`.
+fire it from any later turn of a session on your machine. Four epics were built this way
+on 22 and 23 December 2026. Load the tool with `ToolSearch` `select:RemoteTrigger`.
 
 **While the owner is present**
 
 1. Set the cloud environment up as the runner's `docs/cloud.md` says. For its
    `environment_id`, `list` the scheduled tasks and copy the id from one that ran on it. If
-   none has, the `schedule` skill lists the environments with their ids.
+   none has, the `schedule` skill lists the environments with their ids. Install every
+   command the baseline calls that the image lacks: `rsync` was missing, and one test failed
+   on it.
 2. Pass the plan review: `afk validate <n> --unattended --plan-review`, with every finding
    settled. The cloud run does its own review at launch and stops if it refuses. It refused
    three of the four epics at first.
@@ -70,11 +72,10 @@ Load the tool with `ToolSearch` `select:RemoteTrigger`.
    ```json
    {
      "name": "<repo> AFK epic <n> (fired by hand)",
-     "enabled": true,
+     "enabled": false,
      "run_once_at": "<a date weeks away, UTC>",
      "job_config": {"ccr": {
        "environment_id": "env_…",
-       "product_surface": "PRODUCT_SURFACE_CODE_REMOTE",
        "session_context": {
          "model": "claude-opus-5-6",
          "sources": [{"git_repository": {"url": "https://github.com/<owner>/<repo>"}}],
@@ -88,8 +89,10 @@ Load the tool with `ToolSearch` `select:RemoteTrigger`.
    }
    ```
 
-   The far date only satisfies the API. The run gets every connector of the account. If the
-   owner wants none, add `"clear_mcp_connections": true` beside `name` (not tried yet).
+   The far date only satisfies the API, and `"enabled": false` keeps it from firing the task.
+   Without `mcp_connections`, the run gets every connector of the account. To give it only
+   some, list them beside `name`:
+   `"mcp_connections": [{"connector_uuid": "…", "name": "…", "url": "…"}]`.
 5. Write each `trig_…` id where a later session will find it, such as the handoff.
 
 **The brief** stands alone, because the run sees nothing else. Besides the points in
@@ -102,18 +105,22 @@ or releases or accepts a gate without the owner's word.
 
 1. Reread the brief against the base. If something merged since, `update` it: send the whole
    `job_config`, since the prompt sits inside it.
-2. `run` with the `trigger_id`. The answer holds the run's `session_id` (`cse_…`). Then
-   `update` with `{"enabled": false}`, or the far date fires it again. `run` still works on
-   a disabled task.
+2. `run` with the `trigger_id`; it works on a disabled task. The answer holds the run's
+   `session_id` (`cse_…`).
 3. Read `get_run_log` until it shows the plan review passed and a builder started, or the
-   run's last message. This is the one check-in a cloud run needs, because a refused run
-   makes no PR. `list_runs` shows `active` and `idle` for a refused run and a healthy one
-   alike: one refused epic was reported as building for almost six hours.
+   run's last message, because a refused run makes no PR. Read it again when an expected
+   commit does not land. `list_runs` shows `active` and `idle` for a refused run and a
+   healthy one alike: one refused epic was reported as building for almost six hours.
 4. After a refusal, get the ticket fixed under the owner's rules for ticket edits, then
    `run` the same task again.
 
-To start at a set time with this Mac off, put the real time in `run_once_at` and do not call
-`run`. This is the API's documented use; no epic has been started that way yet.
+**One epic after another.** A cloud run cannot start a task made with `RemoteTrigger`:
+`fire_trigger` answers "Agents can only fire routines they created". Fire the second epic
+from your machine, or brief the first run to do both, the second in a separate clone.
+
+To start at a set time with this Mac off, set `"enabled": true`, put the real time in
+`run_once_at` and do not call `run`. This is the API's documented use; no epic has been
+started that way yet.
 
 **Talking to the run.** `SendMessage` to `session_…`, the run's id with `cse_` replaced,
 reaches it: use it for a status question or an instruction such as pushing a side branch. It
