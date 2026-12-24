@@ -45,7 +45,8 @@ that needs a Mac, such as an iOS Simulator run. With no Mac, use the next sectio
 
 `scripts/testflight-cloud` (next to this file) starts an app's Xcode Cloud workflow from any
 machine, such as a Claude cloud session. It works for any app that already has the `TestFlight`
-workflow and whose hooks upload the build. Run it inside the app's repository:
+workflow, whose hooks upload the build, and whose build number is committed. It refuses a repo
+whose hooks take the number from a tag (`CI_TAG`): use that repo's `scripts/testflight`. Run it inside the app's repository:
 
 ```bash
 <this skill>/scripts/testflight-cloud plan <app folder>     # read-only
@@ -57,7 +58,7 @@ workflow and whose hooks upload the build. Run it inside the app's repository:
    you can of the checks in the repo's `scripts/testflight`. Tell the owner which ones did not run.
 3. Show the owner the plan and ask. Testers get the build at once, so every build needs its own yes.
 4. Run the `start` command that `plan` printed. Its `--confirm` token holds the app, version and
-   commit, so it refuses when any of them has changed. It takes about 11 minutes and ends with the
+   commit, so it refuses when any of them has changed, or when that commit is already built. It takes about 11 minutes and ends with the
    build id: run it in the background.
 5. If the session stops, run the `wait` command that `start` printed. Never start the build again.
 

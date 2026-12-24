@@ -109,8 +109,8 @@ class Asc:
         self.command = ["infisical", "run", "--projectId", project, "--env=prod", "--path=/shared/apple",
                         "--silent", "--", install_asc()]
 
-    def run(self, *args):
-        return subprocess.run([*self.command, *args, "--output", "json"], env=self.env, capture_output=True, text=True)
+    def run(self, *args, output="json"):
+        return subprocess.run([*self.command, *args, "--output", output], env=self.env, capture_output=True, text=True)
 
     def json(self, *args):
         p = self.run(*args)
@@ -165,6 +165,12 @@ def find_version(args, sha):
     return text
 
 
+def check_hooks(sha):
+    if git("grep", "-l", "CI_TAG", sha, "--", ":(top)", ":(exclude,glob)**/*.md", check=False):
+        stop("this repository's Xcode Cloud hooks take the build number from a tag, and this command starts a "
+             "branch; use the repository's scripts/testflight")
+
+
 def find_builds(asc, app, version):
     number, build = version.split("+")
     return asc.rows("builds", "list", "--app", app, "--version", number, "--build-number", build,
@@ -216,6 +222,7 @@ def check_repository(asc, product):
 def make_plan(asc, args):
     git("fetch", "-q", "origin", f"+refs/heads/{args.branch}:refs/remotes/origin/{args.branch}")
     sha = git("rev-parse", f"refs/remotes/origin/{args.branch}")
+    check_hooks(sha)
     version = find_version(args, sha)
     app = find_app_id(args)
 
@@ -237,7 +244,9 @@ def make_plan(asc, args):
     for run in runs[product]:
         a = run["attributes"]
         if a["executionProgress"] != "COMPLETE" and when(a["createdDate"]) > now - timedelta(hours=6):
-            stop(f"a build of {name} is already running; follow it with: wait --run-id {run['id']}")
+            stop(f"a build of {name} is already running; follow it with: {rerun(args, 'wait', '--run-id', run['id'])}")
+        if a.get("completionStatus") == "SUCCEEDED" and (a.get("sourceCommit") or {}).get("commitSha") == sha:
+            stop(f"Xcode Cloud already built {sha[:8]}; follow it with: {rerun(args, 'wait', '--run-id', run['id'])}")
     used = minutes_this_month([r for rows in runs.values() for r in rows], now)
     if used >= BUDGET_MINUTES:
         stop(f"the team has used {used} of its {FREE_MINUTES} free Xcode Cloud minutes this month")
@@ -248,6 +257,8 @@ def make_plan(asc, args):
         stop(f"{name} has no internal group {GROUP} with access to all builds; run testflight-setup {app}")
     testers = {t["id"] for g in groups for t in
                asc.rows("testflight", "testers", "list", "--app", app, "--group", g["id"], "--paginate")}
+    if not testers:
+        stop(f"the {GROUP} group of {name} has no testers; run testflight-setup {app}")
 
     say(f"app       {name} ({app})")
     say(f"version   {version}" + ("" if git("cat-file", "-e", f"{sha}:{in_repo(args.folder, 'pubspec.yaml')}", check=False)
@@ -261,7 +272,7 @@ def make_plan(asc, args):
 
 
 def rerun(args, command, *extra):
-    words = [os.path.abspath(sys.argv[0]), command, args.folder, *extra]
+    words = [os.path.abspath(sys.argv[0]), command, os.path.abspath(args.folder), *extra]
     for flag, value in (("--app-id", args.app_id), ("--version", args.version)):
         if value:
             words += [flag, value]
@@ -275,10 +286,14 @@ def start(asc, args):
     if args.confirm != plan["token"]:
         stop(f"--confirm is {args.confirm}, but the plan is now {plan['token']}; "
              "nothing started. Show the new plan and ask again")
+    if git("ls-remote", "origin", f"refs/heads/{args.branch}").split("\t")[0] != plan["sha"]:
+        stop(f"{args.branch} moved during the checks; nothing started. Run plan again")
     p = asc.run("xcode-cloud", "run", "--workflow-id", plan["workflow"], "--branch", args.branch)
     try:
         run = json.loads(p.stdout)["buildRunId"]
     except (ValueError, KeyError, TypeError):
+        if "no git reference named" in p.stderr:
+            stop(f"nothing started: Xcode Cloud does not see the branch {args.branch} yet. Try again in a minute")
         stop("Xcode Cloud gave no run id, so a build may or may not have started. Do not start again: "
              f"look in App Store Connect first.\n{(p.stderr or p.stdout).strip()[-600:]}")
     say(f"\nstarted   Xcode Cloud run {run}")
@@ -290,18 +305,19 @@ def wait(asc, args, run, plan=None):
     deadline = time.monotonic() + RUN_TIMEOUT
     while True:
         status = asc.json("xcode-cloud", "status", "--run-id", run)
+        sha = (status.get("sourceCommit") or {}).get("commitSha")
+        if plan and sha and sha != plan["sha"]:
+            stop(f"Xcode Cloud is building {sha[:8]}, not the approved {plan['sha'][:8]}, because {args.branch} moved. "
+                 f"It goes to testers unless someone cancels run {run} in App Store Connect")
         if status["executionProgress"] == "COMPLETE":
             break
         if time.monotonic() > deadline:
             stop(f"Xcode Cloud run {run} is still {status['executionProgress']} after an hour")
         time.sleep(POLL_SECONDS)
     if status["completionStatus"] != "SUCCEEDED":
-        stop(f"Xcode Cloud run {run} ended {status['completionStatus']}; "
-             f"see why with: asc xcode-cloud doctor --run-id {run}")
-    sha = status["sourceCommit"]["commitSha"]
+        say(asc.run("xcode-cloud", "doctor", "--run-id", run, output="table").stdout.strip())
+        stop(f"Xcode Cloud run {run} ended {status['completionStatus']}; nothing went to testers from it")
     say(f"built     {sha[:8]}")
-    if plan and sha != plan["sha"]:
-        stop(f"Xcode Cloud built {sha[:8]}, not the approved {plan['sha'][:8]}: {args.branch} moved during the start")
     if git("cat-file", "-e", sha, check=False) is None:
         git("fetch", "-q", "origin", sha)
     app = plan["app"] if plan else find_app_id(args)

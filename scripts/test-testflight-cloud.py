@@ -23,6 +23,12 @@ for key in sorted(answers, key=len, reverse=True):
         if isinstance(value, dict) and "sequence" in value:
             count = sum(line.startswith(key) for line in open(here + "/calls"))
             value = value["sequence"][min(count, len(value["sequence"])) - 1]
+        if isinstance(value, dict) and "push" in value:
+            os.system("cd " + here + "/repo && git -c user.name=t -c user.email=t@e.c -c commit.gpgsign=false"
+                      " commit -q --allow-empty -m moved && git push -q origin main")
+            value = value["push"]
+        if isinstance(value, dict) and "error" in value:
+            sys.exit(value["error"])
         if value == "fail":
             sys.exit("Error: refused")
         print(json.dumps(value))
@@ -73,6 +79,7 @@ class TestflightCloud(unittest.TestCase):
             "testflight distribution view": rows({"attributes": {"internalBuildState": "IN_BETA_TESTING"}}),
             "xcode-cloud run": {"buildRunId": "R"},
             "xcode-cloud status": self.status(self.sha),
+            "xcode-cloud doctor": "signing failed",
         }
 
     def status(self, sha, result="SUCCEEDED"):
@@ -117,7 +124,7 @@ class TestflightCloud(unittest.TestCase):
     def test_plan_prints_the_start_command_and_starts_nothing(self):
         code, out = self.call("plan", "game")
         self.assertEqual(code, 0, out)
-        self.assertIn(f"start game --confirm {self.token}", out)
+        self.assertIn(f"start {self.repo}/game --confirm {self.token}", out)
         self.assertIn("testers   2", out)
         self.assertEqual(self.starts, 0)
 
@@ -151,6 +158,38 @@ class TestflightCloud(unittest.TestCase):
         code, out = self.call("start", "game", "--confirm", self.token)
         self.assertEqual(code, 1)
         self.assertIn("ended FAILED", out)
+        self.assertIn("signing failed", out)
+
+    def test_a_mismatched_commit_is_reported_while_the_build_still_runs(self):
+        running = {"executionProgress": "RUNNING", "completionStatus": "", "sourceCommit": {"commitSha": "f" * 40}}
+        self.answers["xcode-cloud status"] = {"sequence": [running]}
+        self.assertIn("unless someone cancels run R", self.call("start", "game", "--confirm", self.token)[1])
+
+    def test_start_refuses_when_the_branch_moves_during_the_checks(self):
+        self.answers["testflight testers list"] = {"push": rows({"id": "a"})}
+        self.refuses("moved during the checks", "start", "game", "--confirm", self.token)
+
+    def test_start_says_when_xcode_cloud_does_not_know_the_branch(self):
+        self.answers["xcode-cloud run"] = {"error": "no git reference named \"main\" found"}
+        self.assertIn("nothing started", self.call("start", "game", "--confirm", self.token)[1])
+
+    def test_plan_refuses_a_commit_that_is_already_built(self):
+        self.answers["xcode-cloud products build-runs"] = rows({"id": "R9", "attributes": {
+            "executionProgress": "COMPLETE", "completionStatus": "SUCCEEDED", "createdDate": stamp(timedelta(minutes=9)),
+            "sourceCommit": {"commitSha": self.sha}}})
+        self.refuses("already built")
+
+    def test_plan_refuses_hooks_that_number_the_build_from_a_tag(self):
+        self.write("game/notes.md", "CI_TAG")
+        self.push()
+        self.assertEqual(self.call("plan", "game")[0], 0)
+        self.write("game/xcode-cloud", "from-tag $CI_TAG")
+        self.push()
+        self.refuses("from a tag")
+
+    def test_plan_refuses_a_group_without_testers(self):
+        self.answers["testflight testers list"] = rows()
+        self.refuses("no testers")
 
     def test_plan_reads_the_pushed_version(self):
         self.write("game/pubspec.yaml", "version: 1.0.0+19\n")
