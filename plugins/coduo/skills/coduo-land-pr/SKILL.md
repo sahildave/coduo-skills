@@ -118,15 +118,19 @@ marker and no blocker is open.
   `.afk-setup/config.yaml`, and a "Landing" line in `AGENTS.md` saying finished
   work merges without asking. One without the other means ask. It covers a
   finished, non-epic PR for work the user asked for, into the default branch of
-  that repo only. Do not ask "should I merge": finish Steps 1b and 1c, run the
-  merge checks below, then `afk land <n>` from a checkout of the default branch.
-  Stop and ask when a review blocker is open, a check is red or missing, `afk land`
-  refuses, the user said to hold or wants to look first, or the PR changes
-  production data, prices or billing, or a path under `oneWayDoors` in the config.
+  that repo only. Do not ask "should I merge": treat the PR as if the user had
+  said "merge", here and in Steps 1b and 1c.
+  Stop and ask when a review blocker is open, a check is red or still missing
+  after its `run`, the user said to hold or wants to look first, or the PR
+  changes production data, prices or billing, a path under `oneWayDoors` in the
+  config, or this permission itself (the `land` key or the "Landing" line).
 - Already `MERGED`: skip to Step 3.
-- The user said "merge" in this request, or standing permission covers the PR: `gh pr checks <n>` must be all green
+- The user said "merge" in this request, or standing permission covers the PR:
+  `gh pr checks <n>` must be all green, apart from a check you start yourself below
   (run `gh pr checks <n> --watch` in the background if they are still going).
-  Then do the merge checks in the next bullet, and merge with the method the repo uses (`gh pr list --state merged -L 5`
+  Then do the merge checks in the next bullet. With standing permission, merge with
+  `afk land <n>` from a checkout of the default branch. Otherwise merge with the
+  method the repo uses (`gh pr list --state merged -L 5`
   shows it; `gh repo view --json squashMergeAllowed,mergeCommitAllowed` shows
   what is allowed). Leave out `--delete-branch`: it switches branches in
   whichever checkout you run it from, and Step 4 does the teardown in the right
@@ -152,9 +156,9 @@ marker and no blocker is open.
 - A red check or a conflict: stop and name the failing check or the conflicted
   files. Resolve conflicts with `/resolving-merge-conflicts`, and only when the
   user asked for the merge.
-- Not merged, no standing permission, and the user only said "clean up": stop. Say that the PR is
-  open and that you'll land it once they say merge. "Clean up" never means
-  merge.
+- Not merged, no standing permission, and the user only said "clean up": stop.
+  Say that the PR is open and that you'll land it once they say merge. "Clean up"
+  is not permission to merge.
 
 An AFK epic's PR is merged by a human (the runner never lands its own work),
 so "merge it" from the user is the authorization, and it covers this PR only.
