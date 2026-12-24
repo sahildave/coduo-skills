@@ -102,8 +102,9 @@ Also confirm:
   ports, disk, an Infisical login when a gate needs one, and a macOS automation session when
   a ticket drives the screen. A failed login needs the user's browser.
 - Every package a child ticket imports is already on the base. Lanes cannot install, and the
-  Runner reverts a lane's edit to `package.json` or a JavaScript lockfile. It does not guard
-  `Package.swift`, `Cargo.toml` or `project.yml`: the ticket must rule out a new package there. Offer the user an install list
+  Runner reverts a lane's edit to the root `package.json` (except `scripts`, by default) or a root
+  JavaScript lockfile. It does not guard `Package.swift`, `Cargo.toml`, `project.yml` or a nested
+  `package.json`: the ticket must rule out a new package there. Offer the user an install list
   before launch.
 
 If the user gave custom instructions with the invocation, hold them as one string for
