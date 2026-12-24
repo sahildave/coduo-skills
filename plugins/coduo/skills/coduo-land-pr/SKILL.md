@@ -201,6 +201,7 @@ out.
 git fetch --prune origin
 git worktree list --porcelain          # find the worktree whose branch is <head>
 git -C <worktree> status --porcelain   # anything here → stop and show it
+# run the "Keys and env files" check below; any file name or error → stop
 git worktree remove <worktree> && git worktree prune
 git branch -d <head>
 git push origin --delete <head>        # skip if the remote branch is already gone
@@ -210,17 +211,17 @@ git push origin --delete <head>        # skip if the remote branch is already go
   They may belong to a live agent.
 - **Keys and env files:** `git worktree remove` deletes ignored files without a
   word, and `status --porcelain` does not list them. Before removing, list the
-  ones the main checkout does not hold in the same form:
+  ones missing from the main checkout or different there:
 
   ```bash
   wt="<worktree>"; main=$(dirname "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)")
   git -C "$wt" ls-files -oi --exclude-standard |
-    grep -vE '(^|/)node_modules/' |
+    grep -vE '(^|/)(node_modules|\.venv|venv)/' |
     grep -E '(^|/)(\.env[^/]*|\.dev\.vars[^/]*|key\.properties|[^/]+\.(jks|keystore|p8|p12|pem|mobileprovision))$' |
     while IFS= read -r f; do cmp -s "$wt/$f" "$main/$f" || echo "$f"; done
   ```
 
-  Any output: stop and show the file names, never their contents. The owner
+  Any file name: stop and show it, never the contents. A git error is not a pass. The owner
   says whether to copy them to the main checkout or let them go.
 - **Squash merge:** `-d` refuses because the branch's commits are not ancestors
   of the base. The PR's `MERGED` state is the proof; use `-D`.
