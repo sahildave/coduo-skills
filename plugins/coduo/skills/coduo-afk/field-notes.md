@@ -26,8 +26,8 @@ Contents:
   and stop any whose builder is gone: the daemon outlives the command, even a failed one.
 - **Config is read once, at process start.** Editing `maxParallel` or anything else in
   `.afk-setup/config.yaml` mid-run changes nothing until the next `afk epic`.
-- **Install dependencies per wave, on the base.** No lane can install (manifests and
-  lockfiles are reverted). Install only what this epic needs: a native SDK installed months
+- **Install dependencies per wave, on the base.** No lane can install (edits to
+  the root `package.json` and JavaScript lockfiles are reverted). Install only what this epic needs: a native SDK installed months
   early still has to build, and the epic may switch provider before it runs.
 - **Clearing one blocker does not unblock the epic.** A missing dependency, a `gate: before`
   root, an external epic and a cross-repo ticket are independent. Report them as a list.
