@@ -111,7 +111,7 @@ fi
 BUILD_NAMES=(-name node_modules -o -name build -o -name .dart_tool -o -name target -o -name .next -o -name .build -o -name Pods -o -name .turbo -o -name .wrangler)
 KEY_FILE_RE='(^|/)(\.env[^/]*|\.dev\.vars[^/]*|key\.properties|[^/]*\.(jks|keystore|p8|p12|pem|mobileprovision))$'
 
-list_process_cwds() { lsof -w -d cwd -Fn 2>/dev/null | sed -n 's|^n\(.*\)$|n\1/|p' > "$WORK/cwds"; }
+list_process_cwds() { CWDS=$(lsof -w -d cwd -Fn 2>/dev/null | sed -n 's|^n\(.*\)$|n\1/|p'); }
 main_clone() { git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'; }
 last_active() {
   /usr/bin/stat -f %m "$2/index" "$2/logs/HEAD" "$(transcripts "$1")"/*.jsonl 2>/dev/null | sort -rn | sed -n 1p
@@ -120,42 +120,45 @@ transcripts() { printf '%s/.claude/projects/%s' "$HOME" "$(printf '%s' "$1" | se
 ignored_key_files() {
   local e
   while IFS= read -r e; do
+    [ -n "$e" ] || continue
     if [ -L "$1/${e%/}" ]; then continue
     elif [ -d "$1/$e" ]; then (cd "$1" && find "./${e%/}" -type d \( "${BUILD_NAMES[@]}" \) -prune -o -type f -print 2>/dev/null)
     else printf './%s\n' "$e"; fi
-  done < "$WORK/ignored" | grep -E "$KEY_FILE_RE" | sed 's|^\./||'
+  done | grep -E "$KEY_FILE_RE" | sed 's|^\./||'
 }
 why_keep() {
   local p=$1 main=$2 gitdir out newest f
   gitdir=$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$main" ] || { echo "git cannot read it"; return; }
   [ -e "$gitdir/locked" ] && { echo "locked"; return; }
-  out=$(git -C "$p" status --porcelain 2>/dev/null) || { echo "git status failed"; return; }
+  out=$(git -C "$p" status --porcelain --untracked-files=normal 2>/dev/null) || { echo "git status failed"; return; }
   [ -n "$out" ] && { echo "uncommitted changes"; return; }
   out=$(git -C "$p" rev-list --count HEAD --not --branches --remotes 2>/dev/null) || { echo "git cannot count its commits"; return; }
   [ "$out" = 0 ] || { echo "$out commit(s) on no branch"; return; }
   newest=$(last_active "$p" "$gitdir")
   [ -n "$newest" ] || { echo "no sign of when it was last used"; return; }
   [ $(( $(date +%s) - newest )) -lt $(( WT_IDLE_HOURS * 3600 )) ] && { echo "used in the last $WT_IDLE_HOURS hours"; return; }
-  [ -s "$WORK/cwds" ] || { echo "cannot list running processes"; return; }
-  grep -qF "n$p/" "$WORK/cwds" && { echo "a running process is inside it"; return; }
+  [ -n "$CWDS" ] || { echo "cannot list running processes"; return; }
+  case "$CWDS" in *"n$p/"*) echo "a running process is inside it"; return ;; esac
   out=$(git -C "$p" worktree list --porcelain 2>/dev/null) || { echo "git cannot list its worktrees"; return; }
-  grep -qF "worktree $p/" <<< "$out" && { echo "another worktree is inside it"; return; }
-  git -C "$p" ls-files -oi --exclude-standard --directory -z 2>/dev/null > "$WORK/ignored0" || { echo "git cannot list its ignored files"; return; }
-  tr '\0' '\n' < "$WORK/ignored0" > "$WORK/ignored"
-  if [ ! -L "$p/.scratch" ] && [ -n "$(git -C "$p" ls-files -oi --exclude-standard -- .scratch 2>/dev/null | sed -n 1p)" ]; then
-    echo ".scratch is not empty"; return
+  case "$out" in *"worktree $p/"*) echo "another worktree is inside it"; return ;; esac
+  if [ ! -L "$p/.scratch" ]; then
+    out=$(git -C "$p" ls-files -oi --exclude-standard -- .scratch 2>/dev/null) || { echo "git cannot list .scratch"; return; }
+    [ -n "$out" ] && { echo ".scratch is not empty"; return; }
   fi
+  out=$(git -C "$p" ls-files -oi --exclude-standard --directory -z 2>/dev/null | tr '\0' '\n') || { echo "git cannot list its ignored files"; return; }
+  out=$(printf '%s\n' "$out" | ignored_key_files "$p")
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     [ -e "$main/$f" ] || { echo "$f is not in the main clone"; return; }
     cmp -s "$p/$f" "$main/$f" || { echo "$f differs from the main clone"; return; }
-  done <<< "$(ignored_key_files "$p")"
+  done < <(printf '%s\n' "$out")
+  echo ok
 }
 remove_worktree() {
   local why parent
   list_process_cwds
   why=$(why_keep "$1" "$2")
-  [ -n "$why" ] && { echo "  kept ${1/#$HOME/~}: $why"; return; }
+  [ "$why" = ok ] || { echo "  kept ${1/#$HOME/~}: ${why:-the checks did not finish}"; return; }
   why=$(git -C "$2" worktree remove "$1" 2>&1) || { echo "  kept ${1/#$HOME/~}: $why"; return; }
   parent=$(dirname "$1")
   [ "$(basename "$(dirname "$parent")")" = epic ] && rmdir "$parent" 2>/dev/null
@@ -173,7 +176,7 @@ if [ -d "$HOME/code/worktrees" ]; then
     [ -n "$gitdir" ] && [ "$(basename "$(dirname "$gitdir")")" != worktrees ] && continue
     main=$(main_clone "$p")
     why=$(why_keep "$p" "$main")
-    if [ -n "$why" ]; then printf '%s\t%s\n' "$p" "$why" >> "$WORK/kept"; continue; fi
+    if [ "$why" != ok ]; then printf '%s\t%s\n' "$p" "${why:-the checks did not finish}" >> "$WORK/kept"; continue; fi
     built=$(awk -F'\t' -v r="$p" '$2==r{t+=$1} END{print t+0}' "$WORK/dirs" 2>/dev/null)
     kb=$(( $(size_kb "$p") - ${built:-0} )); [ "$kb" -lt 0 ] && kb=0
     note="idle $(( ($(date +%s) - $(last_active "$p" "$gitdir")) / 86400 ))d"
