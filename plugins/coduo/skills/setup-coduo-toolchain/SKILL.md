@@ -33,7 +33,7 @@ Two invariants:
    `package-lock.json` npm, `yarn.lock` yarn).
 2. **Diff against wired.** For the platform's row below, mark each dep and each
    config (present and carrying the intended rule) present or missing. If the
-   missing list is empty, report "toolchain already provisioned" and stop.
+   missing list is empty, note "toolchain already provisioned" and go to step 7.
 3. **Confirm before writing.** One message: platform, the exact install command,
    the exact files to create or edit, the base branch. Ask whether to proceed and
    whether any package is deliberately absent. Wait for the answer.
@@ -46,8 +46,15 @@ Two invariants:
 6. **Verify.** Run lint, typecheck and format:check (or the platform equivalent)
    once. Re-run step 2: an empty missing list is the idempotency proof; record
    it. Run the lesson probe. Do not commit; repo owners commit their own changes.
-7. **Report** platform, deps installed, files written, verify result, and: for
-   an AFK run, these deps and the lockfile must be committed on the base branch
+7. **Check the merge gate.** The repo's full check must run before every merge:
+   in a PR workflow, or as a commit status listed under `mergeChecks` in the
+   default branch's `.afk-setup/config.yaml`. PR workflows skip drafts and also
+   trigger on `ready_for_review`; expensive Mac checks run once, by command, after
+   review. If the gate is missing, tell the user and offer to add it. In a
+   Coduo repo, follow "Which gate a repo gets" in coduo-expo-factory's
+   `docs/adopt/merge-gates.md`.
+8. **Report** platform, deps installed, files written, verify result, the merge
+   gate (present, or missing and offered), and: for an AFK run, these deps and the lockfile must be committed on the base branch
    before the epic starts. Any check line added to `.afk-setup/config.yaml`
    still needs a tier (per-lane versus post-merge, by the host singleton the
    command touches); send the user to `coduo-afk` for that.
