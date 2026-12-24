@@ -109,8 +109,8 @@ class Asc:
         self.command = ["infisical", "run", "--projectId", project, "--env=prod", "--path=/shared/apple",
                         "--silent", "--", install_asc()]
 
-    def run(self, *args, output="json"):
-        return subprocess.run([*self.command, *args, "--output", output], env=self.env, capture_output=True, text=True)
+    def run(self, *args):
+        return subprocess.run([*self.command, *args, "--output", "json"], env=self.env, capture_output=True, text=True)
 
     def json(self, *args):
         p = self.run(*args)
@@ -254,11 +254,11 @@ def make_plan(asc, args):
     groups = [g for g in asc.rows("testflight", "groups", "list", "--app", app, "--paginate")
               if g["attributes"]["isInternalGroup"] and g["attributes"]["hasAccessToAllBuilds"]]
     if GROUP not in [g["attributes"]["name"] for g in groups]:
-        stop(f"{name} has no internal group {GROUP} with access to all builds; run testflight-setup {app}")
+        stop(f"{name} has no internal group {GROUP} with access to all builds; run testflight-setup {app} with a signed-in asc")
     testers = {t["id"] for g in groups for t in
                asc.rows("testflight", "testers", "list", "--app", app, "--group", g["id"], "--paginate")}
     if not testers:
-        stop(f"the {GROUP} group of {name} has no testers; run testflight-setup {app}")
+        stop(f"the {GROUP} group of {name} has no testers; run testflight-setup {app} with a signed-in asc")
 
     say(f"app       {name} ({app})")
     say(f"version   {version}" + ("" if git("cat-file", "-e", f"{sha}:{in_repo(args.folder, 'pubspec.yaml')}", check=False)
@@ -301,6 +301,20 @@ def start(asc, args):
     wait(asc, args, run, plan)
 
 
+def explain_failure(asc, run):
+    report = asc.json("xcode-cloud", "doctor", "--run-id", run)
+    for action in report.get("actions") or []:
+        for issue in action.get("issues") or []:
+            if issue.get("issueType") != "WARNING":
+                say(f"{issue.get('issueType')}: {issue.get('message', '')[:500]}")
+    for bundle in report.get("logBundles") or []:
+        for diagnostic in (bundle.get("diagnostics") or [])[:10]:
+            say(f"log: {json.dumps(diagnostic)[:500]}")
+    for key in ("conclusion", "nextAction"):
+        if report.get(key):
+            say(report[key])
+
+
 def wait(asc, args, run, plan=None):
     deadline = time.monotonic() + RUN_TIMEOUT
     while True:
@@ -315,8 +329,8 @@ def wait(asc, args, run, plan=None):
             stop(f"Xcode Cloud run {run} is still {status['executionProgress']} after an hour")
         time.sleep(POLL_SECONDS)
     if status["completionStatus"] != "SUCCEEDED":
-        say(asc.run("xcode-cloud", "doctor", "--run-id", run, output="table").stdout.strip())
-        stop(f"Xcode Cloud run {run} ended {status['completionStatus']}; nothing went to testers from it")
+        explain_failure(asc, run)
+        stop(f"Xcode Cloud run {run} ended {status['completionStatus']}")
     say(f"built     {sha[:8]}")
     if git("cat-file", "-e", sha, check=False) is None:
         git("fetch", "-q", "origin", sha)
@@ -335,7 +349,7 @@ def wait(asc, args, run, plan=None):
                 detail = asc.rows("testflight", "distribution", "view", "--build-id", builds[0]["id"])
                 state = detail[0]["attributes"]["internalBuildState"] if detail else state
                 if state == "MISSING_EXPORT_COMPLIANCE":
-                    stop(f"{version} waits for the encryption answer; run testflight-setup {app}")
+                    stop(f"{version} waits for the encryption answer; run testflight-setup {app} with a signed-in asc")
                 if state == "IN_BETA_TESTING":
                     say(f"done      {version} is on TestFlight for the internal testers; build id {builds[0]['id']}")
                     return

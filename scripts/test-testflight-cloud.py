@@ -79,7 +79,9 @@ class TestflightCloud(unittest.TestCase):
             "testflight distribution view": rows({"attributes": {"internalBuildState": "IN_BETA_TESTING"}}),
             "xcode-cloud run": {"buildRunId": "R"},
             "xcode-cloud status": self.status(self.sha),
-            "xcode-cloud doctor": "signing failed",
+            "xcode-cloud doctor": {"conclusion": "The export failed.", "actions": [{"issues": [
+                {"issueType": "WARNING", "message": "old linker flag"},
+                {"issueType": "ERROR", "message": "signing failed"}]}]},
         }
 
     def status(self, sha, result="SUCCEEDED"):
@@ -159,6 +161,7 @@ class TestflightCloud(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("ended FAILED", out)
         self.assertIn("signing failed", out)
+        self.assertNotIn("old linker flag", out)
 
     def test_a_mismatched_commit_is_reported_while_the_build_still_runs(self):
         running = {"executionProgress": "RUNNING", "completionStatus": "", "sourceCommit": {"commitSha": "f" * 40}}
