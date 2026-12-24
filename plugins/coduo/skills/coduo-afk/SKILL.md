@@ -55,14 +55,14 @@ A request naming several epics belongs to `coduo-chief-of-staff`. A repo with no
 - **Other stops:** the sum of lane widths over the machine's budget, a missing dependency
   that must be installed on the base, an open ruling a lane needs.
 - **Decide small stakes yourself.** A blocker in the code or the test harness that changes no
-  product behaviour gets fixed through a sub-agent and the run relaunched, with the decision
+  product behaviour gets fixed by a lane agent and the run relaunched, with the decision
   recorded in a PR comment: test-setup timing, a conflict where one side deliberately deleted
   what the other edited, a union of locale keys, a screenshot that differs by 1% or less.
   Stop for product behaviour changes, security or billing logic, possible data loss, a
   one-way door, or a conflict whose intent is unclear on both sides.
-- **Sub-agents do the heavy work.** `afk status`, `tail` and `gh` stay inline. Anything that
-  runs a suite, reads code to find a cause, or edits a file is a sub-agent brief, diagnosis
-  and fix in separate agents, each in its own worktree. Run the cheap check on an agent's
+- **Sub-agents read; lane agents edit.** `afk status`, `tail` and `gh` stay inline. Reading
+  code to find a cause is a read-only sub-agent brief. Anything that edits a file or runs a
+  suite goes to a full agent in its own worktree, started with the `coduo-lane` skill. Run the cheap check on an agent's
   claim before you relay it. While any gate runs, you and your sub-agents run no builds or
   full suites: the Runner's gate lock serializes its own gates across epics, but it cannot
   see yours.
@@ -102,7 +102,9 @@ Also confirm:
   ports, disk, an Infisical login when a gate needs one, and a macOS automation session when
   a ticket drives the screen. A failed login needs the user's browser.
 - Every package a child ticket imports is already on the base. Lanes cannot install, and the
-  Runner reverts a lane's edit to a manifest or a lockfile. Offer the user an install list
+  Runner reverts a lane's edit to the root `package.json` (except `scripts`, by default) or a root
+  JavaScript lockfile. It does not guard `Package.swift`, `Cargo.toml`, `project.yml` or a nested
+  `package.json`: the ticket must rule out a new package there. Offer the user an install list
   before launch.
 
 If the user gave custom instructions with the invocation, hold them as one string for
@@ -268,7 +270,7 @@ comment unless you post one. Run `afk fate` and `afk close` as `cd <epic checkou
 5. **Run the bug review, then fix what has no fate yet.** Do Step 1c of `coduo-land-pr`
    on the PR first (`afk merge` does not run it), so its confirmed bugs join this one fix
    pass instead of stopping you. `afk fate` does not know them: give their fates in the step 7
-   comment. Do not hand over the merge while one of its blockers is unfixed. Fix in one sub-agent on the epic branch running
+   comment. Do not hand over the merge while one of its blockers is unfixed. Fix in one lane agent on the epic branch running
    `/coduo-implement` with the repo's `roles.implementer` skills and that role's `notes`
    verbatim. It runs only the tests for its change; `afk close --redo` in step 6 runs the
    full gate. Code the ticket never asked for gets deleted, not polished. Then run
