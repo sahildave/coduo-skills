@@ -36,6 +36,9 @@ claude.ai/code. Its brief: read the
 runner's `docs/cloud.md`, launch the epic as that page says with the exact
 `--instructions` string from Phase 1, if any, and read it back from state. Add:
 
+- Load the `coduo-afk` skill once the plugins are installed. After the launch, arm the
+  check-in from step 4 of "Start a run" in the runner's `docs/cloud.md`: `sleep 3000` with
+  `run_in_background: true` and `timeout: 3600000`.
 - When only the Mac check is left, close out with Phase 5 steps 1 to 7 of `coduo-afk`.
   The epic is not closed yet and `afk close --redo` refuses that, so step 6 is a rerun
   of `afk epic` without `--accept`.
@@ -46,7 +49,7 @@ runner's `docs/cloud.md`, launch the epic as that page says with the exact
 - Report the PR, each ticket's state and each finding's fate.
 
 Follow the run from the PR's commits and comments. `afk ps` and `afk status` on
-the Mac cannot see it, so arm no check-in once a builder has started. Once a ticket's commit is on the epic branch,
+the Mac cannot see it, so arm no check-in on the Mac once a builder has started. The cloud session arms its own. Once a ticket's commit is on the epic branch,
 the Mac may prepare the setup and walk the Mac check lines that need only landed work, as
 `mac-check.md` says. Push nothing while the cloud session runs: record what passed, and
 any fault, on the Mac check ticket. The rest of the Mac part starts when the cloud

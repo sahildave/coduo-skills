@@ -186,7 +186,7 @@ Then, in the same turn:
    ```
    A restart needs no `--instructions`: state wins, and a different string is refused. New
    instructions mean a new run.
-3. Arm the check-in: `sleep 1800` with `run_in_background: true`. When it fires, run
+3. Arm the check-in: `sleep 1800` with `run_in_background: true` and `timeout: 2400000`, because the default timeout stops it after 10 minutes. In a cloud session, use the check-in in your brief instead. When it fires, run
    `afk ps --epic=<n>`, `afk status` and `tail -40 <epic checkout>/.afk/agent-auto.log`, post five lines at most
    (elapsed and tally, lanes in flight and for how long, what changed since the last one or
    "no change since HH:MM", any gate with its filled-in command), and re-arm. Stop re-arming
