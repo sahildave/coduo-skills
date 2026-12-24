@@ -1,7 +1,7 @@
 #!/bin/bash
 # mac-clean: free disk space by removing caches and build output that rebuild on their own.
 #   mac-clean            scan, have Claude explain the plan, pick what to delete, then delete
-#   mac-clean -y         delete the ticked-by-default rows without the picker (never models)
+#   mac-clean -y         delete the ticked-by-default rows without the picker (never models or worktrees)
 #   mac-clean --no-claude  skip the Claude summary
 #   mac-clean --dry-run  scan and explain only
 set -uo pipefail
@@ -19,6 +19,8 @@ done
 CODE_DIRS=(); for d in "$HOME/code" "$HOME/worktrees"; do [ -d "$d" ] && CODE_DIRS+=("$d"); done
 IDLE_MIN=120   # skip build folders touched in the last 2 hours (an agent may be using them)
 SKIP_RE='[Cc]omfy'
+WT_IDLE_HOURS=24
+export GIT_OPTIONAL_LOCKS=0
 
 free_gb() { df -k /System/Volumes/Data | awk 'NR==2{printf "%.0f", $4/1048576}'; }
 size_kb() { du -sk "$@" 2>/dev/null | awk '{t+=$1} END{print t+0}'; }
@@ -61,7 +63,7 @@ add_cmd "Simulators for removed iOS versions" 51200 "xcrun simctl delete unavail
 # Half-finished model downloads are junk; finished models are not (they must be downloaded again), so those start unticked.
 COMFY=(); for d in "$HOME"/ComfyUI*; do [ -d "$d" ] && COMFY+=("$d"); done
 INCOMPLETE=(); while IFS= read -r f; do INCOMPLETE+=("$f"); done < <(
-  find "${COMFY[@]}" "$HOME/.cache/huggingface" -name '*.incomplete' -type f 2>/dev/null)
+  find ${COMFY[@]+"${COMFY[@]}"} "$HOME/.cache/huggingface" -name '*.incomplete' -type f 2>/dev/null)
 [ ${#INCOMPLETE[@]} -gt 0 ] && add_path "Half-finished model downloads" "${INCOMPLETE[@]}"
 DEFAULT=0
 [ ${#COMFY[@]} -gt 0 ] && find "${COMFY[@]}" -path '*/models/*' -type f -size +200M \
@@ -106,17 +108,113 @@ if [ -s "$WORK/dirs" ]; then
   fi
 fi
 
+BUILD_NAMES=(-name node_modules -o -name build -o -name .dart_tool -o -name target -o -name .next -o -name .build -o -name Pods -o -name .turbo -o -name .wrangler)
+KEY_FILE_RE='(^|/)(\.env[^/]*|\.dev\.vars[^/]*|key\.properties|[^/]*\.(jks|keystore|p8|p12|pem|mobileprovision))$'
+
+list_process_cwds() { CWDS=$(lsof -w -d cwd -Fn 2>/dev/null | sed -n 's|^n\(.*\)$|n\1/|p'); }
+main_clone() { git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'; }
+last_active() {
+  /usr/bin/stat -f %m "$2/index" "$2/logs/HEAD" "$(transcripts "$1")"/*.jsonl 2>/dev/null | sort -rn | sed -n 1p
+}
+transcripts() { printf '%s/.claude/projects/%s' "$HOME" "$(printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g')"; }
+ignored_key_files() {
+  local e
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    if [ -L "$1/${e%/}" ]; then continue
+    elif [ -d "$1/$e" ]; then (cd "$1" && find "./${e%/}" -type d \( "${BUILD_NAMES[@]}" \) -prune -o -type f -print 2>/dev/null)
+    else printf './%s\n' "$e"; fi
+  done | grep -E "$KEY_FILE_RE" | sed 's|^\./||'
+}
+why_keep() {
+  local p=$1 main=$2 gitdir out newest f
+  gitdir=$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null) && [ -n "$main" ] || { echo "git cannot read it"; return; }
+  [ -e "$gitdir/locked" ] && { echo "locked"; return; }
+  out=$(git -C "$p" status --porcelain --untracked-files=normal 2>/dev/null) || { echo "git status failed"; return; }
+  [ -n "$out" ] && { echo "uncommitted changes"; return; }
+  out=$(git -C "$p" rev-list --count HEAD --not --branches --remotes 2>/dev/null) || { echo "git cannot count its commits"; return; }
+  [ "$out" = 0 ] || { echo "$out commit(s) on no branch"; return; }
+  newest=$(last_active "$p" "$gitdir")
+  [ -n "$newest" ] || { echo "no sign of when it was last used"; return; }
+  [ $(( $(date +%s) - newest )) -lt $(( WT_IDLE_HOURS * 3600 )) ] && { echo "used in the last $WT_IDLE_HOURS hours"; return; }
+  [ -n "$CWDS" ] || { echo "cannot list running processes"; return; }
+  case "$CWDS" in *"n$p/"*) echo "a running process is inside it"; return ;; esac
+  out=$(git -C "$p" worktree list --porcelain 2>/dev/null) || { echo "git cannot list its worktrees"; return; }
+  case "$out" in *"worktree $p/"*) echo "another worktree is inside it"; return ;; esac
+  if [ ! -L "$p/.scratch" ]; then
+    out=$(git -C "$p" ls-files -oi --exclude-standard -- .scratch 2>/dev/null) || { echo "git cannot list .scratch"; return; }
+    [ -n "$out" ] && { echo ".scratch is not empty"; return; }
+  fi
+  out=$(git -C "$p" ls-files -oi --exclude-standard --directory -z 2>/dev/null | tr '\0' '\n') || { echo "git cannot list its ignored files"; return; }
+  out=$(printf '%s\n' "$out" | ignored_key_files "$p")
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    [ -e "$main/$f" ] || { echo "$f is not in the main clone"; return; }
+    cmp -s "$p/$f" "$main/$f" || { echo "$f differs from the main clone"; return; }
+  done < <(printf '%s\n' "$out")
+  out=$(cd "$p" && find . -type d \( "${BUILD_NAMES[@]}" \) -prune -o -name .git ! -path ./.git -print -quit 2>/dev/null) || { echo "cannot search it for nested git repos"; return; }
+  [ -n "$out" ] && { out=${out#./}; echo "another git repo is inside it: ${out%/.git}"; return; }
+  echo ok
+}
+remove_worktree() {
+  local why parent
+  list_process_cwds
+  why=$(why_keep "$1" "$2")
+  [ "$why" = ok ] || { echo "  kept ${1/#$HOME/~}: ${why:-the checks did not finish}"; return; }
+  why=$(git -C "$2" worktree remove "$1" 2>&1) || { echo "  kept ${1/#$HOME/~}: $why"; return; }
+  parent=$(dirname "$1")
+  [ "$(basename "$(dirname "$parent")")" = epic ] && rmdir "$parent" 2>/dev/null
+  echo "  removed ${1/#$HOME/~}"
+}
+
+if [ -d "$HOME/code/worktrees" ]; then
+  wt_root=$(cd "$HOME/code/worktrees" && pwd -P)
+  list_process_cwds
+  : > "$WORK/idle"; : > "$WORK/kept"
+  find "$wt_root" -maxdepth 7 -type d \( "${BUILD_NAMES[@]}" \) -prune -o -name .git -type f -print 2>/dev/null | sort |
+  while IFS= read -r p; do
+    p=${p%/.git}
+    gitdir=$(git -C "$p" rev-parse --absolute-git-dir 2>/dev/null)
+    [ -n "$gitdir" ] && [ "$(basename "$(dirname "$gitdir")")" != worktrees ] && continue
+    main=$(main_clone "$p")
+    why=$(why_keep "$p" "$main")
+    if [ "$why" != ok ]; then printf '%s\t%s\n' "$p" "${why:-the checks did not finish}" >> "$WORK/kept"; continue; fi
+    built=$(awk -F'\t' -v r="$p" '$2==r{t+=$1} END{print t+0}' "$WORK/dirs" 2>/dev/null)
+    kb=$(( $(size_kb "$p") - ${built:-0} )); [ "$kb" -lt 0 ] && kb=0
+    note="idle $(( ($(date +%s) - $(last_active "$p" "$gitdir")) / 86400 ))d"
+    [ -d "$(transcripts "$p")" ] || note="$note, no Claude transcript"
+    [ -n "$(ls -A "$p/.afk" 2>/dev/null)" ] && note="$note, .afk is not empty"
+    printf '%s\t%s\t%s\t%s\n' "$main" "$p" "$kb" "$note" >> "$WORK/idle"
+  done
+  if [ -s "$WORK/idle" ]; then
+    echo; echo "Worktrees each row would remove (their branches stay):"
+    i=0
+    while IFS= read -r main; do
+      i=$((i+1)); f="$WORK/worktrees$i"
+      awk -F'\t' -v r="$main" '$1==r' "$WORK/idle" > "$f"
+      echo "  $(basename "$main")"
+      while IFS=$'\t' read -r _ p kb note; do echo "    ${p/#$HOME/~}  $(gb "$kb"), $note"; done < "$f"
+      printf '%s\tWorktrees: %s, %s idle\tworktrees\t%s\t0\n' "$(awk -F'\t' '{t+=$3} END{print t+0}' "$f")" \
+        "$(basename "$main")" "$(awk 'END{print NR}' "$f")" "$f" >> "$PLAN"
+    done < <(cut -f1 "$WORK/idle" | sort -u)
+  fi
+  if [ -s "$WORK/kept" ]; then
+    echo; echo "Worktrees not offered:"
+    while IFS=$'\t' read -r p why; do echo "  ${p/#$HOME/~}: $why"; done < "$WORK/kept"
+  fi
+fi
+
 sort -t$'\t' -k1,1rn "$PLAN" -o "$PLAN"
 total=$(awk -F'\t' '$5!="0"{t+=$1} END{print t+0}' "$PLAN")
 [ "$total" -eq 0 ] && { echo "Nothing to clean."; exit 0; }
 echo
 awk -F'\t' '{printf "%9s  %s\n", sprintf("%.1f GB", $1/1048576), $2}' "$PLAN"
-echo "Ticked: about $(gb "$total") (models start unticked)"
+echo "Ticked: about $(gb "$total") (models and worktrees start unticked)"
 
 if [ "$CLAUDE" = 1 ] && command -v claude >/dev/null; then
   echo; echo "Claude:"
   awk -F'\t' '{printf "%.1f GB  %s\n", $1/1048576, $2}' "$PLAN" |
-    claude -p --model haiku "This is a disk cleanup plan for a Mac developer. Nothing has been deleted yet: write in the future tense. Rows starting with "Model" are AI models: they must be downloaded again if deleted, and start unticked. Everything else is a cache or build output that rebuilds on demand. In 4-6 short plain lines, tell the owner what will be deleted, the cost (which projects will need a slower first build or reinstall), and anything they might want to keep. No headers, no preamble." 2>/dev/null || echo "(Claude unavailable)"
+    claude -p --model haiku "This is a disk cleanup plan for a Mac developer. Nothing has been deleted yet: write in the future tense. Rows starting with "Model" are AI models: they must be downloaded again if deleted, and start unticked. Rows starting with Worktrees are idle, clean git worktrees: the checkout is deleted, its branch stays, and they start unticked. Everything else is a cache or build output that rebuilds on demand. In 4-6 short plain lines, tell the owner what will be deleted, the cost (which projects will need a slower first build or reinstall), and anything they might want to keep. No headers, no preamble." 2>/dev/null || echo "(Claude unavailable)"
 fi
 [ "$DRY" = 1 ] && exit 0
 if [ "$YES" = 0 ] && ! [ -t 0 ]; then
@@ -124,9 +222,9 @@ if [ "$YES" = 0 ] && ! [ -t 0 ]; then
   exit 1
 fi
 
-# Picker: every row starts ticked. Up/down to move, space to tick or untick, a for all, Enter to delete, q to quit.
-LABELS=(); KBS=(); SEL=()
-while IFS=$'\t' read -r kb label _ _ on; do LABELS+=("$label"); KBS+=("$kb"); SEL+=("${on:-1}"); done < "$PLAN"
+# Picker: every row but models and worktrees starts ticked. Up/down to move, space to tick or untick, a for the rows that start ticked, Enter to delete, q to quit.
+LABELS=(); KBS=(); SEL=(); STARTS=()
+while IFS=$'\t' read -r kb label _ _ on; do LABELS+=("$label"); KBS+=("$kb"); SEL+=("${on:-1}"); STARTS+=("${on:-1}"); done < "$PLAN"
 N=${#LABELS[@]}
 pick() {
   local cur=0 key rest i mark ptr sum
@@ -138,15 +236,15 @@ pick() {
       [ $i -eq $cur ] && ptr=">" || ptr=" "
       printf '\r\033[K%s %s %9s  %s\n' "$ptr" "$mark" "$(gb "${KBS[$i]}")" "${LABELS[$i]}"
     done
-    printf '\r\033[K  ↑↓ move · space tick · a all · enter delete %s · q quit' "$(gb $sum)"
+    printf '\r\033[K  ↑↓ move · space tick · a all rebuildable · enter delete %s · q quit' "$(gb $sum)"
     IFS= read -rsn1 key
     if [ "$key" = $'\x1b' ]; then read -rsn2 rest; key="$key$rest"; fi
     case "$key" in
       $'\x1b[A'|k) cur=$(( (cur - 1 + N) % N )) ;;
       $'\x1b[B'|j) cur=$(( (cur + 1) % N )) ;;
       ' ') SEL[$cur]=$(( 1 - SEL[cur] )) ;;
-      a) v=0; for ((i=0; i<N; i++)); do [ "${SEL[$i]}" = 0 ] && v=1; done
-         for ((i=0; i<N; i++)); do SEL[$i]=$v; done ;;
+      a) v=0; for ((i=0; i<N; i++)); do [ "${STARTS[$i]}${SEL[$i]}" = 10 ] && v=1; done
+         for ((i=0; i<N; i++)); do [ "${STARTS[$i]}" = 1 ] && SEL[$i]=$v; done ;;
       '') break ;;
       q) tput cnorm; printf '\n\nNothing deleted.\n'; exit 0 ;;
     esac
@@ -167,6 +265,7 @@ while IFS=$'\t' read -r kb label kind target on; do
           for p in "${paths[@]}"; do [ -n "$p" ] && rm -rf "$p" 2>/dev/null; done ;;
     cmd)  eval "$target" >/dev/null 2>&1 ;;
     dirs) tr '\n' '\0' < "$target" | xargs -0 rm -rf 2>/dev/null ;;
+    worktrees) while IFS=$'\t' read -r main p _; do remove_worktree "$p" "$main"; done < "$target" ;;
   esac
 done < "$PLAN"
 after=$(free_gb)
