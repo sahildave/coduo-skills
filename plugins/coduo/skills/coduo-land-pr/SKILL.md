@@ -208,6 +208,20 @@ git push origin --delete <head>        # skip if the remote branch is already go
 
 - **Dirty worktree:** stop and show the changes. Never `--force` over them.
   They may belong to a live agent.
+- **Keys and env files:** `git worktree remove` deletes ignored files without a
+  word, and `status --porcelain` does not list them. Before removing, list the
+  ones the main checkout does not hold in the same form:
+
+  ```bash
+  wt="<worktree>"; main=$(dirname "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)")
+  git -C "$wt" ls-files -oi --exclude-standard |
+    grep -vE '(^|/)node_modules/' |
+    grep -E '(^|/)(\.env[^/]*|\.dev\.vars[^/]*|key\.properties|[^/]+\.(jks|keystore|p8|p12|pem|mobileprovision))$' |
+    while IFS= read -r f; do cmp -s "$wt/$f" "$main/$f" || echo "$f"; done
+  ```
+
+  Any output: stop and show the file names, never their contents. The owner
+  says whether to copy them to the main checkout or let them go.
 - **Squash merge:** `-d` refuses because the branch's commits are not ancestors
   of the base. The PR's `MERGED` state is the proof; use `-D`.
 - **Step branches go too.** Stacked branches folded into this PR before its
