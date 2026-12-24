@@ -1,9 +1,9 @@
 ---
 name: coduo-land-pr
 description: |
-  Land a pull request and leave nothing behind: merge it when told to and CI is
-  green, close every issue it shipped with a pointer to the merge, remove its
-  worktree, delete its branch locally and on the remote, and put the checkout
+  Land a pull request and leave nothing behind: merge it when told to, or when the
+  repo has standing permission, and CI is green, close every issue it shipped
+  with a pointer to the merge, remove its worktree, delete its branch locally and on the remote, and put the checkout
   back on a fresh base. Runs /code-review first when the PR has no review at
   its head commit. Use for "merged", "merge it and clean up", "close the
   issues and clean up", "land #156", when a coduo-afk run's PR is merged, and
@@ -111,10 +111,20 @@ did not run: post no marker, stop, and tell the user why.
 **Done when** the PR is not risky or already merged, or it carries a bug-review
 marker and no blocker is open.
 
-## Step 2 — Merge, only when told
+## Step 2 — Merge, when told or with standing permission
 
+- **Standing permission.** The owner has already said yes when both of these are
+  on the repo's default branch: `land.ownerApproval: delegated` in
+  `.afk-setup/config.yaml`, and a "Landing" line in `AGENTS.md` saying finished
+  work merges without asking. One without the other means ask. It covers a
+  finished, non-epic PR for work the user asked for, into the default branch of
+  that repo only. Do not ask "should I merge": finish Steps 1b and 1c, run the
+  merge checks below, then `afk land <n>` from a checkout of the default branch.
+  Stop and ask when a review blocker is open, a check is red or missing, `afk land`
+  refuses, the user said to hold or wants to look first, or the PR changes
+  production data, prices or billing, or a path under `oneWayDoors` in the config.
 - Already `MERGED`: skip to Step 3.
-- The user said "merge" in this request: `gh pr checks <n>` must be all green
+- The user said "merge" in this request, or standing permission covers the PR: `gh pr checks <n>` must be all green
   (run `gh pr checks <n> --watch` in the background if they are still going).
   Then do the merge checks in the next bullet, and merge with the method the repo uses (`gh pr list --state merged -L 5`
   shows it; `gh repo view --json squashMergeAllowed,mergeCommitAllowed` shows
@@ -142,7 +152,7 @@ marker and no blocker is open.
 - A red check or a conflict: stop and name the failing check or the conflicted
   files. Resolve conflicts with `/resolving-merge-conflicts`, and only when the
   user asked for the merge.
-- Not merged, and the user only said "clean up": stop. Say that the PR is
+- Not merged, no standing permission, and the user only said "clean up": stop. Say that the PR is
   open and that you'll land it once they say merge. "Clean up" never means
   merge.
 
