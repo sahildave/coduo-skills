@@ -152,6 +152,8 @@ why_keep() {
     [ -e "$main/$f" ] || { echo "$f is not in the main clone"; return; }
     cmp -s "$p/$f" "$main/$f" || { echo "$f differs from the main clone"; return; }
   done < <(printf '%s\n' "$out")
+  out=$(cd "$p" && find . -type d \( "${BUILD_NAMES[@]}" \) -prune -o -name .git ! -path ./.git -print -quit 2>/dev/null) || { echo "cannot search it for nested git repos"; return; }
+  [ -n "$out" ] && { out=${out#./}; echo "another git repo is inside it: ${out%/.git}"; return; }
   echo ok
 }
 remove_worktree() {

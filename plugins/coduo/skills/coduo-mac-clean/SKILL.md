@@ -30,7 +30,8 @@ A worktree is offered only if all of these hold, checked again right before it i
 - It holds no ignored key file (`.env*`, `.dev.vars*`, `key.properties`, `*.jks`, `*.keystore`,
   `*.p8`, `*.p12`, `*.pem`, `*.mobileprovision`) that the main clone lacks or has different, and
   its `.scratch` is empty. Key files inside build output folders are not checked.
-- No process runs inside it, and no other worktree of the repo sits inside it.
+- No process runs inside it, no other worktree of the repo sits inside it, and no other git repo
+  or its worktree sits inside it outside build output folders.
 
 The script lists the worktrees each row would remove, then the ones it does not offer with the
 reason.
