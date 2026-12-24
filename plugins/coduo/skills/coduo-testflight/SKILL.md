@@ -4,7 +4,7 @@ description: |
   The one TestFlight path for Coduo's iOS apps and games (Flutter and SwiftUI): cloud
   build and upload (Xcode Cloud's free hours first, then Depot), one build number
   sequence, standard TestFlight groups and encryption answer. Use for "send <app> to
-  TestFlight", "upload a build", setting up an app or repo for cloud TestFlight builds, a
+  TestFlight", "upload a build", sending a build from the cloud with no Mac, setting up an app or repo for cloud TestFlight builds, a
   failed Xcode Cloud or Depot run, a renumbered build, "Missing Compliance", or a team
   member who can't see a build. Not for App Review submission.
 ---
@@ -22,7 +22,8 @@ scripts/testflight <app> --local    # build on this Mac, with the full local che
 ```
 
 It prints which path it took and why, then waits until App Store Connect has processed
-the build. The cloud paths run from Linux too: they use only `git`, `asc`, `curl` and `jq`.
+the build. The cloud paths use only `git`, `asc`, `curl` and `jq`, but a repo can add a step
+that needs a Mac, such as an iOS Simulator run. With no Mac, use the next section.
 
 1. It refuses a dirty tree, a commit not on the remote, and a version already on
    TestFlight.
@@ -39,6 +40,36 @@ the build. The cloud paths run from Linux too: they use only `git`, `asc`, `curl
    lists the old run).
 5. Both cloud paths end in `scripts/testflight-ci`, which signs, exports and uploads.
    They skip the repo's full check, because the Linux CI job already ran on the commit.
+
+## Send a build with no Mac
+
+`scripts/testflight-cloud` (next to this file) starts an app's Xcode Cloud workflow from any
+machine, such as a Claude cloud session. It works for any app that already has the `TestFlight`
+workflow and whose hooks upload the build. Run it inside the app's repository:
+
+```bash
+<this skill>/scripts/testflight-cloud plan <app folder>     # read-only
+```
+
+1. Run `plan`. It checks the pushed branch (`main`, or `--branch`), the version, the workflow, the
+   repository Xcode Cloud builds from, running builds, the free minutes and the `Internal` group.
+2. It skips the repo's own checks. Confirm that CI passed on the commit it names, and run what
+   you can of the checks in the repo's `scripts/testflight`. Tell the owner which ones did not run.
+3. Show the owner the plan and ask. Testers get the build at once, so every build needs its own yes.
+4. Run the `start` command that `plan` printed. Its `--confirm` token holds the app, version and
+   commit, so it refuses when any of them has changed. It takes about 11 minutes and ends with the
+   build id: run it in the background.
+5. If the session stops, run the `wait` command that `start` printed. Never start the build again.
+
+The app id comes from `stores.env` or `store/app-store/release.json`, else pass `--app-id`. The
+version comes from `pubspec.yaml`. For any other app pass `--version <x.y.z+N>`, read from its
+version source on the pushed branch.
+
+It builds `asc` with Go when it is missing. It signs in with the team's App Store Connect key in
+Infisical (`/shared/apple`, prod), so a cloud environment needs `INFISICAL_CLIENT_ID` and
+`INFISICAL_CLIENT_SECRET`; a repo with no `.infisical.json` also needs `INFISICAL_PROJECT_ID`.
+`ASC=<command>` uses another signed-in asc. It never uses Depot and never makes or edits a
+workflow.
 
 ## One build number sequence
 

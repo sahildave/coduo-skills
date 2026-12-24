@@ -1,0 +1,363 @@
+#!/usr/bin/env python3
+"""Send a TestFlight build through Xcode Cloud from any machine, with no Mac.
+
+  testflight-cloud plan  [app folder] [options]                  read-only: every check, then the exact start command
+  testflight-cloud start [app folder] --confirm <token> [options] start one build, wait until testers have it
+  testflight-cloud wait  [app folder] --run-id <id> [options]    pick up a build that is already started
+
+Options:
+  --app-id <id>       App Store Connect app id (default: ASC_APP_ID in stores.env, or app_id in
+                      store/app-store/release.json)
+  --version <x.y.z+N> version and build number on the branch (default: pubspec.yaml)
+  --branch <name>     branch on origin to build (default: main)
+
+Run it inside the app's repository. It needs git, and Go when asc is missing. Sign-in: ASC=<command>
+runs asc through that command; otherwise the team key comes from Infisical (/shared/apple, prod).
+Standard library only.
+"""
+
+import argparse
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+ASC_MODULE = "github.com/rudrankriyam/App-Store-Connect-CLI"
+ASC_COMMIT = "4204450ac735"
+WORKFLOW = "TestFlight"
+GROUP = "Internal"
+FREE_MINUTES = 1500
+BUDGET_MINUTES = 1380
+POLL_SECONDS = float(os.environ.get("TESTFLIGHT_CLOUD_POLL", "20"))
+RUN_TIMEOUT = 3600
+PROCESSING_TIMEOUT = 1800
+
+
+def stop(message):
+    sys.exit(f"testflight-cloud: {message}")
+
+
+def say(message):
+    print(message, flush=True)
+
+
+def git(*args, check=True):
+    p = subprocess.run(["git", *args], capture_output=True, text=True)
+    if check and p.returncode:
+        stop(f"git {args[0]} failed: {p.stderr.strip()}")
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def install_asc():
+    found = shutil.which("asc")
+    if found:
+        return found
+    folder = os.path.expanduser(f"~/.cache/coduo/asc-{ASC_COMMIT}")
+    binary = os.path.join(folder, "asc")
+    if os.path.isfile(binary):
+        return binary
+    if not shutil.which("go"):
+        stop("asc is not installed, and there is no Go to build it with")
+    say("asc is not installed; building it with Go (about a minute)")
+    p = subprocess.run(["go", "install", f"{ASC_MODULE}@{ASC_COMMIT}"], cwd=os.path.expanduser("~"),
+                       env={**os.environ, "GOBIN": folder}, capture_output=True, text=True)
+    if p.returncode:
+        stop(f"could not build asc:\n{p.stderr.strip()[-600:]}")
+    os.replace(os.path.join(folder, "App-Store-Connect-CLI"), binary)
+    return binary
+
+
+def infisical_project(folder):
+    if os.environ.get("INFISICAL_PROJECT_ID"):
+        return os.environ["INFISICAL_PROJECT_ID"]
+    for path in (".infisical.json", os.path.join(folder, ".infisical.json"), os.path.join(folder, "web/.infisical.json")):
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)["workspaceId"]
+    stop("no .infisical.json here; set INFISICAL_PROJECT_ID, or ASC to a command that runs asc signed in")
+
+
+class Asc:
+    def __init__(self, folder):
+        self.env = dict(os.environ)
+        if self.env.get("ASC"):
+            self.command = shlex.split(self.env["ASC"])
+            if os.path.sep not in self.command[0] and shutil.which(self.command[0]) is None:
+                stop(f"ASC names {self.command[0]}, which is not installed")
+            if shutil.which("asc") is None:
+                self.env["PATH"] = os.path.dirname(install_asc()) + os.pathsep + self.env["PATH"]
+            return
+        project = infisical_project(folder)
+        if not shutil.which("infisical"):
+            stop("no infisical CLI (npm install -g @infisical/cli)")
+        self.env.setdefault("INFISICAL_DOMAIN", "https://eu.infisical.com")
+        if self.env.get("INFISICAL_CLIENT_ID") and not self.env.get("INFISICAL_TOKEN"):
+            self.env["INFISICAL_UNIVERSAL_AUTH_CLIENT_ID"] = self.env["INFISICAL_CLIENT_ID"]
+            self.env["INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET"] = self.env.get("INFISICAL_CLIENT_SECRET", "")
+            p = subprocess.run(["infisical", "login", "--method=universal-auth", "--silent", "--plain"],
+                               env=self.env, capture_output=True, text=True)
+            if p.returncode or not p.stdout.strip():
+                stop("the Infisical sign-in failed; check INFISICAL_CLIENT_ID and INFISICAL_CLIENT_SECRET")
+            self.env["INFISICAL_TOKEN"] = p.stdout.strip()
+        self.env.update(ASC_BYPASS_KEYCHAIN="1", ASC_STRICT_AUTH="1")
+        self.command = ["infisical", "run", "--projectId", project, "--env=prod", "--path=/shared/apple",
+                        "--silent", "--", install_asc()]
+
+    def run(self, *args):
+        return subprocess.run([*self.command, *args, "--output", "json"], env=self.env, capture_output=True, text=True)
+
+    def json(self, *args):
+        p = self.run(*args)
+        try:
+            if p.returncode == 0:
+                return json.loads(p.stdout)
+        except ValueError:
+            pass
+        stop(f"asc {' '.join(args[:3])} failed:\n{(p.stderr or p.stdout).strip()[-600:]}")
+
+    def rows(self, *args):
+        return self.json(*args)["data"]
+
+
+def when(text):
+    return datetime.fromisoformat(re.sub(r"\.\d+", "", text).replace("Z", "+00:00"))
+
+
+def in_repo(folder, name):
+    return name if folder == "." else f"{folder}/{name}"
+
+
+def find_app_id(args):
+    if args.app_id:
+        return args.app_id
+    path = os.path.join(args.folder, "stores.env")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            m = re.search(r"^ASC_APP_ID=(\d+)", f.read(), re.M)
+        if m:
+            return m[1]
+    path = os.path.join(args.folder, "store/app-store/release.json")
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as f:
+            return str(json.load(f)["app_id"])
+    stop(f"no App Store Connect app id in {args.folder}; pass --app-id")
+
+
+def find_version(args, sha):
+    text = args.version
+    pubspec = git("show", f"{sha}:{in_repo(args.folder, 'pubspec.yaml')}", check=False)
+    if pubspec is not None:
+        m = re.search(r"^version:\s*(\S+)", pubspec, re.M)
+        committed = m[1] if m else ""
+        if text and text != committed:
+            stop(f"--version is {text}, but pubspec.yaml at {sha[:8]} says {committed or 'nothing'}")
+        text = committed
+    if not text:
+        stop("no pubspec.yaml here; pass --version <x.y.z+N> with the version and build number the branch carries")
+    if not re.fullmatch(r"\d+(\.\d+){0,2}\+\d+(\.\d+){0,2}", text):
+        stop(f"version {text!r} is not <x.y.z>+<build number>")
+    return text
+
+
+def find_builds(asc, app, version):
+    number, build = version.split("+")
+    return asc.rows("builds", "list", "--app", app, "--version", number, "--build-number", build,
+                    "--processing-state", "all")
+
+
+def minutes_this_month(runs, now):
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    seconds = 0
+    for run in runs:
+        a = run["attributes"]
+        if not a.get("startedDate") or when(a["startedDate"]) < start:
+            continue
+        if not a.get("finishedDate") and a.get("executionProgress") == "COMPLETE":
+            continue
+        end = when(a["finishedDate"]) if a.get("finishedDate") else now
+        seconds += (end - when(a["startedDate"])).total_seconds()
+    return -(-int(seconds) // 60)
+
+
+def check_workflow(asc, product):
+    flows = [w for w in asc.rows("xcode-cloud", "products", "workflows", "--id", product, "--paginate")
+             if w["attributes"]["name"] == WORKFLOW]
+    if not flows:
+        stop(f"this app has no Xcode Cloud workflow named {WORKFLOW}; set it up as the coduo-testflight skill says")
+    a = flows[0]["attributes"]
+    if not a.get("isEnabled"):
+        stop(f"the {WORKFLOW} workflow is turned off in App Store Connect")
+    if a.get("manualBranchStartCondition") is None:
+        stop(f"the {WORKFLOW} workflow does not allow a manual start on a branch")
+    actions = a.get("actions") or []
+    if [(x.get("actionType"), x.get("platform")) for x in actions] != [("ARCHIVE", "IOS")]:
+        stop(f"the {WORKFLOW} workflow must hold one action, an iOS archive")
+    if actions[0].get("buildDistributionAudience"):
+        stop(f"the {WORKFLOW} workflow distributes the build itself, so Xcode Cloud would renumber it; "
+             "make it archive only, as the coduo-testflight skill says")
+    return flows[0]["id"]
+
+
+def check_repository(asc, product):
+    origin = git("remote", "get-url", "origin")
+    here = re.sub(r"\.git/?$", "", origin).rstrip("/").replace(":", "/").lower().split("/")[-2:]
+    repos = [f"{r['attributes']['ownerName']}/{r['attributes']['repositoryName']}" for r in
+             asc.rows("xcode-cloud", "products", "primary-repositories", "--id", product)]
+    if "/".join(here) not in [r.lower() for r in repos]:
+        stop(f"Xcode Cloud builds this app from {', '.join(repos) or 'no repository'}, not from {'/'.join(here)}")
+
+
+def make_plan(asc, args):
+    git("fetch", "-q", "origin", f"+refs/heads/{args.branch}:refs/remotes/origin/{args.branch}")
+    sha = git("rev-parse", f"refs/remotes/origin/{args.branch}")
+    version = find_version(args, sha)
+    app = find_app_id(args)
+
+    name = asc.json("apps", "view", "--id", app)["data"]["attributes"]["name"]
+    if find_builds(asc, app, version):
+        stop(f"TestFlight already has {name} {version}; bump the build number on {args.branch}")
+    products = asc.rows("xcode-cloud", "products", "list", "--app", app)
+    if not products:
+        stop(f"{name} has no Xcode Cloud product; making one needs Xcode on a Mac (Integrate > Create Workflow)")
+    product = products[0]["id"]
+    workflow = check_workflow(asc, product)
+    check_repository(asc, product)
+
+    now = datetime.now(timezone.utc)
+    everyone = [p["id"] for p in asc.rows("xcode-cloud", "products", "list", "--paginate")]
+    with ThreadPoolExecutor(4) as pool:
+        runs = dict(zip(everyone, pool.map(
+            lambda p: asc.rows("xcode-cloud", "products", "build-runs", "--id", p, "--paginate"), everyone)))
+    for run in runs[product]:
+        a = run["attributes"]
+        if a["executionProgress"] != "COMPLETE" and when(a["createdDate"]) > now - timedelta(hours=6):
+            stop(f"a build of {name} is already running; follow it with: wait --run-id {run['id']}")
+    used = minutes_this_month([r for rows in runs.values() for r in rows], now)
+    if used >= BUDGET_MINUTES:
+        stop(f"the team has used {used} of its {FREE_MINUTES} free Xcode Cloud minutes this month")
+
+    groups = [g for g in asc.rows("testflight", "groups", "list", "--app", app, "--paginate")
+              if g["attributes"]["isInternalGroup"] and g["attributes"]["hasAccessToAllBuilds"]]
+    if GROUP not in [g["attributes"]["name"] for g in groups]:
+        stop(f"{name} has no internal group {GROUP} with access to all builds; run testflight-setup {app}")
+    testers = {t["id"] for g in groups for t in
+               asc.rows("testflight", "testers", "list", "--app", app, "--group", g["id"], "--paginate")}
+
+    say(f"app       {name} ({app})")
+    say(f"version   {version}" + ("" if git("cat-file", "-e", f"{sha}:{in_repo(args.folder, 'pubspec.yaml')}", check=False)
+                                  is not None else "  (from --version, not read from the repository)"))
+    say(f"commit    {sha[:8]} on {args.branch}: {git('log', '-1', '--format=%s', sha)}")
+    say(f"testers   {len(testers)}, in {', '.join(g['attributes']['name'] for g in groups)}; they get it at once")
+    say(f"minutes   {used} of {FREE_MINUTES} free Xcode Cloud minutes used this month")
+    say("skipped   the repository's own checks; confirm that they passed on this commit")
+    return {"app": app, "name": name, "version": version, "sha": sha, "workflow": workflow,
+            "token": f"{app}:{version}:{sha[:12]}"}
+
+
+def rerun(args, command, *extra):
+    words = [os.path.abspath(sys.argv[0]), command, args.folder, *extra]
+    for flag, value in (("--app-id", args.app_id), ("--version", args.version)):
+        if value:
+            words += [flag, value]
+    if args.branch != "main":
+        words += ["--branch", args.branch]
+    return shlex.join(words)
+
+
+def start(asc, args):
+    plan = make_plan(asc, args)
+    if args.confirm != plan["token"]:
+        stop(f"--confirm is {args.confirm}, but the plan is now {plan['token']}; "
+             "nothing started. Show the new plan and ask again")
+    p = asc.run("xcode-cloud", "run", "--workflow-id", plan["workflow"], "--branch", args.branch)
+    try:
+        run = json.loads(p.stdout)["buildRunId"]
+    except (ValueError, KeyError, TypeError):
+        stop("Xcode Cloud gave no run id, so a build may or may not have started. Do not start again: "
+             f"look in App Store Connect first.\n{(p.stderr or p.stdout).strip()[-600:]}")
+    say(f"\nstarted   Xcode Cloud run {run}")
+    say(f"if this stops early: {rerun(args, 'wait', '--run-id', run)}")
+    wait(asc, args, run, plan)
+
+
+def wait(asc, args, run, plan=None):
+    deadline = time.monotonic() + RUN_TIMEOUT
+    while True:
+        status = asc.json("xcode-cloud", "status", "--run-id", run)
+        if status["executionProgress"] == "COMPLETE":
+            break
+        if time.monotonic() > deadline:
+            stop(f"Xcode Cloud run {run} is still {status['executionProgress']} after an hour")
+        time.sleep(POLL_SECONDS)
+    if status["completionStatus"] != "SUCCEEDED":
+        stop(f"Xcode Cloud run {run} ended {status['completionStatus']}; "
+             f"see why with: asc xcode-cloud doctor --run-id {run}")
+    sha = status["sourceCommit"]["commitSha"]
+    say(f"built     {sha[:8]}")
+    if plan and sha != plan["sha"]:
+        stop(f"Xcode Cloud built {sha[:8]}, not the approved {plan['sha'][:8]}: {args.branch} moved during the start")
+    if git("cat-file", "-e", sha, check=False) is None:
+        git("fetch", "-q", "origin", sha)
+    app = plan["app"] if plan else find_app_id(args)
+    version = plan["version"] if plan else find_version(args, sha)
+
+    deadline = time.monotonic() + PROCESSING_TIMEOUT
+    state = None
+    while True:
+        builds = find_builds(asc, app, version)
+        if builds:
+            state = builds[0]["attributes"]["processingState"]
+            if state in ("FAILED", "INVALID"):
+                stop(f"App Store Connect marked {version} {state}")
+            if state == "VALID":
+                detail = asc.rows("testflight", "distribution", "view", "--build-id", builds[0]["id"])
+                state = detail[0]["attributes"]["internalBuildState"] if detail else state
+                if state == "MISSING_EXPORT_COMPLIANCE":
+                    stop(f"{version} waits for the encryption answer; run testflight-setup {app}")
+                if state == "IN_BETA_TESTING":
+                    say(f"done      {version} is on TestFlight for the internal testers; build id {builds[0]['id']}")
+                    return
+        if time.monotonic() > deadline:
+            stop(f"{version} is not with testers after 30 minutes (last state: {state or 'not uploaded'})")
+        time.sleep(POLL_SECONDS)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=("plan", "start", "wait"))
+    parser.add_argument("folder", nargs="?", default=".")
+    parser.add_argument("--app-id")
+    parser.add_argument("--version")
+    parser.add_argument("--branch", default="main")
+    parser.add_argument("--confirm")
+    parser.add_argument("--run-id")
+    args = parser.parse_args()
+    if args.command == "start" and not args.confirm:
+        stop("start needs --confirm with the token that plan prints, after the owner's yes to that plan")
+    if args.command == "wait" and not args.run_id:
+        stop("wait needs --run-id")
+    folder = os.path.realpath(args.folder)
+    if not os.path.isdir(folder):
+        stop(f"no folder {args.folder}")
+    os.chdir(folder)
+    os.chdir(git("rev-parse", "--show-toplevel"))
+    args.folder = os.path.relpath(folder, os.path.realpath("."))
+
+    asc = Asc(args.folder)
+    if args.command == "plan":
+        plan = make_plan(asc, args)
+        say(f"\nNothing started. After the owner's yes to this plan:\n  {rerun(args, 'start', '--confirm', plan['token'])}")
+    elif args.command == "start":
+        start(asc, args)
+    else:
+        wait(asc, args, args.run_id)
+
+
+if __name__ == "__main__":
+    main()

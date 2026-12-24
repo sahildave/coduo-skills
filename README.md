@@ -79,7 +79,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 - `coduo-tasks` — write a `tasks/` folder for an overnight run with no tracker and no PRs (slash-only).
 - `coduo-housekeeping` — close shipped-but-open tickets, file untracked work, and route what is left to an agent or a person.
 - `coduo-secret-paste` — have the owner paste a secret into Infisical (and Depot CI) from a real terminal, so no agent ever sees the value.
-- `coduo-testflight` — send a pushed commit to TestFlight in the cloud (Xcode Cloud's free hours first, Depot's macOS runner past them, one build number sequence), and give each app the standard TestFlight groups and encryption answer.
+- `coduo-testflight` — send a pushed commit to TestFlight in the cloud (Xcode Cloud's free hours first, Depot's macOS runner past them, one build number sequence), from a cloud session with no Mac too, and give each app the standard TestFlight groups and encryption answer.
 - `coduo-debate` — settle a plan or diagnosis by debating it with an independent sub-agent until you agree.
 - `setup-coduo-toolchain` — install lint, format and type checks on the base branch so unattended lanes inherit them.
 
