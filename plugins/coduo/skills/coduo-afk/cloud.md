@@ -24,9 +24,15 @@ Also confirm:
 
 ## 2. Launch
 
-Start one cloud session on this repo and its base branch (the desktop app's
-`start_session` with `target: "cloud"`, or claude.ai/code; when the owner is away,
-section 2a). Its brief: read the
+**Every cloud run gets two repositories: the project and the plugin marketplace.** A run
+reads only what is attached, and the marketplace is private: on 24 December 2026 every
+cloud epic stopped at launch because only the project was attached. `afk cloud <n>` writes
+a task with both, plus the brief, so section 2a is the usual way, with the owner present or
+away. The desktop app's `start_session` with `target: "cloud"` takes one repository; use it
+only for a project that needs no marketplace plugin.
+
+By hand, start one cloud session on both repositories and the project's base branch at
+claude.ai/code. Its brief: read the
 runner's `docs/cloud.md`, launch the epic as that page says with the exact
 `--instructions` string from Phase 1, if any, and read it back from state. Add:
 
@@ -67,40 +73,20 @@ on 22 and 23 December 2026. Load the tool with `ToolSearch` `select:RemoteTrigge
    <owner/repo>, which I fire when each can run, and may I read those runs' logs?" Without
    it, auto mode refuses `create` and can refuse `get_run_log`. After a refusal, ask; do not
    try another route.
-4. `create` one task per epic:
+4. From the project's main checkout, print one task per epic and pass the output
+   to `RemoteTrigger` `create`:
 
-   ```json
-   {
-     "name": "<repo> AFK epic <n> (fired by hand)",
-     "enabled": false,
-     "run_once_at": "<a date weeks away, UTC>",
-     "job_config": {"ccr": {
-       "environment_id": "env_…",
-       "session_context": {
-         "model": "claude-opus-5-6",
-         "sources": [{"git_repository": {"url": "https://github.com/<owner>/<repo>"}}],
-         "allowed_tools": ["Bash", "Read", "Write", "Edit", "Glob", "Grep", "Skill", "Task", "Monitor"]
-       },
-       "events": [{"data": {
-         "uuid": "<new lowercase uuid>", "session_id": "", "type": "user", "parent_tool_use_id": null,
-         "message": {"role": "user", "content": "<the brief>"}
-       }}]
-     }}
-   }
+   ```bash
+   afk cloud <n> --environment=env_… --base=<base> --instructions="<string>"
    ```
 
-   The far date only satisfies the API, and `"enabled": false` keeps it from firing the task.
-   Without `mcp_connections`, the run gets every connector of the account. To give it only
-   some, list them beside `name`:
-   `"mcp_connections": [{"connector_uuid": "…", "name": "…", "url": "…"}]`. `get` on a task
-   made without the key shows these values for every connector.
+   It attaches the project and the marketplace, writes the brief, and leaves the task
+   disabled. `--also=<owner>/<repo>` attaches more. `--instructions` is the Phase 1 string
+   for the builders. `--note="…"` is for the run itself: the owner's answer to each
+   `gate: before`, and work that must already be on the base. The run gets every connector
+   of the account; to give it only some, add
+   `"mcp_connections": [{"connector_uuid": "…", "name": "…", "url": "…"}]` beside `name`.
 5. Write each `trig_…` id where a later session will find it, such as the handoff.
-
-**The brief** stands alone, because the run sees nothing else. Besides the points in
-section 2, it holds: what must already be on the base, checked first, or report and stop;
-the setup and the plugins to install at user scope; the exact launch command; which tickets
-belong to the Mac; and that it never merges, deploys, edits a ticket to get past a refusal,
-or releases or accepts a gate without the owner's word.
 
 **When the epic can run**
 
@@ -109,7 +95,8 @@ or releases or accepts a gate without the owner's word.
 2. `run` with the `trigger_id`; it works on a disabled task. The answer holds the run's
    `session_id` (`cse_…`).
 3. Read `get_run_log` until it shows the plan review passed and a builder started, or the
-   run's last message, because a refused run makes no PR. Read it again when an expected
+   run's last message, because a refused run makes no PR. Read its first messages for a
+   plugin that did not install. Read it again when an expected
    commit does not land. `list_runs` shows `active` and `idle` for a refused run and a
    healthy one alike: one refused epic was reported as building for almost six hours.
 4. After a refusal, get the ticket fixed under the owner's rules for ticket edits, then
@@ -120,8 +107,7 @@ or releases or accepts a gate without the owner's word.
 from your machine, or brief the first run to do both, the second in a separate clone (no
 run has finished two epics that way yet).
 
-To start at a set time with this Mac off, set `"enabled": true`, put the real time in
-`run_once_at` and do not call `run`. This is the API's documented use; no epic has been
+To start at a set time with this Mac off, add `--at=<UTC time>` and do not call `run`. This is the API's documented use; no epic has been
 started that way yet.
 
 **Talking to the run.** `SendMessage` to `session_…`, the run's id with `cse_` replaced,
