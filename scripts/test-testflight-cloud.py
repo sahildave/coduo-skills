@@ -162,6 +162,8 @@ class TestflightCloud(unittest.TestCase):
         self.assertIn("ended FAILED", out)
         self.assertIn("signing failed", out)
         self.assertNotIn("old linker flag", out)
+        self.answers["xcode-cloud doctor"] = "fail"
+        self.assertIn("ended FAILED", self.call("start", "game", "--confirm", self.token)[1])
 
     def test_a_mismatched_commit_is_reported_while_the_build_still_runs(self):
         running = {"executionProgress": "RUNNING", "completionStatus": "", "sourceCommit": {"commitSha": "f" * 40}}

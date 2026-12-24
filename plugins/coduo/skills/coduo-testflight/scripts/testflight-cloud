@@ -305,11 +305,13 @@ def explain_failure(asc, run):
     report = asc.json("xcode-cloud", "doctor", "--run-id", run)
     for action in report.get("actions") or []:
         for issue in action.get("issues") or []:
-            if issue.get("issueType") != "WARNING":
+            if "WARNING" not in issue.get("issueType", ""):
                 say(f"{issue.get('issueType')}: {issue.get('message', '')[:500]}")
     for bundle in report.get("logBundles") or []:
         for diagnostic in (bundle.get("diagnostics") or [])[:10]:
             say(f"log: {json.dumps(diagnostic)[:500]}")
+    for warning in report.get("coverageWarnings") or []:
+        say(f"log: {warning.get('message', '')} {warning.get('remediation', '')}")
     for key in ("conclusion", "nextAction"):
         if report.get(key):
             say(report[key])
@@ -329,8 +331,9 @@ def wait(asc, args, run, plan=None):
             stop(f"Xcode Cloud run {run} is still {status['executionProgress']} after an hour")
         time.sleep(POLL_SECONDS)
     if status["completionStatus"] != "SUCCEEDED":
+        say(f"failed    Xcode Cloud run {run} ended {status['completionStatus']}")
         explain_failure(asc, run)
-        stop(f"Xcode Cloud run {run} ended {status['completionStatus']}")
+        sys.exit(1)
     say(f"built     {sha[:8]}")
     if git("cat-file", "-e", sha, check=False) is None:
         git("fetch", "-q", "origin", sha)
