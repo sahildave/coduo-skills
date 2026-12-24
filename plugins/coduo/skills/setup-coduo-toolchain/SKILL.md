@@ -51,6 +51,13 @@ Two invariants:
    before the epic starts. Any check line added to `.afk-setup/config.yaml`
    still needs a tier (per-lane versus post-merge, by the host singleton the
    command touches); send the user to `coduo-afk` for that.
+8. **Check the merge gate.** The repo's full check must run before every merge:
+   in a PR workflow, or as a commit status listed under `mergeChecks` in the
+   default branch's `.afk-setup/config.yaml`. PR workflows skip drafts and start
+   on `ready_for_review`; expensive Mac checks run once, by command, after
+   review. If the gate is missing, tell the user and offer to add it. In a
+   Coduo repo, follow "Which gate a repo gets" in coduo-expo-factory's
+   `docs/adopt/merge-gates.md`.
 
 ## Dispatch table
 
