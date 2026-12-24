@@ -70,9 +70,11 @@ once. A bug, a migration, a repair chain and every AFK lane run them all.
 13. **Run the app**, or the closest runnable surface, against each experience
     criterion and report what you saw. Click every control you added and
     report what changed, because an empty handler still draws an enabled
-    button. If the ticket cites a design board, list what the board has that
-    the build lacks, and what the build has that the board lacks. If nothing
-    can run, say so; the diff is not a substitute.
+    button. Then try what reviewers keep finding: a second press before the
+    first answer, a failed save, close and reopen, and long pasted text. Fix
+    what a normal user would hit. If the ticket cites a design board, list
+    what the board has that the build lacks, and what the build has that the
+    board lacks. If nothing can run, say so; the diff is not a substitute.
 14. **UI change: capture before and after**, one screenshot per changed
     screen. Publish them as the PR's `evidence` artifact, never as commits.
     Read `references/evidence.md` for the commands and the AFK lane case.
