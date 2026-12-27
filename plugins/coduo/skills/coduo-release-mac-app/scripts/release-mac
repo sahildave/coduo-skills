@@ -192,6 +192,14 @@ $(git -C "$ROOT" status --short)"
     || die "HEAD is not on origin/$branch; push first."
 }
 
+require_commit_in_release_repo() {
+  local sha out
+  sha="$(git -C "$ROOT" rev-parse HEAD)"
+  out="$(gh api "repos/$REPO/commits/$sha" --jq .sha 2>&1)" && return 0
+  grep -qE 'HTTP (404|422)' <<<"$out" || die "gh could not read commit $sha on $REPO: $out"
+  die "$REPO does not have commit $sha, so a draft there could not point at the code it was built from. Drafting a release from this repository is not supported yet; --dry-run works."
+}
+
 require_tag_at_head() {
   local refs
   refs="$(git -C "$ROOT" ls-remote --tags origin "refs/tags/$1" "refs/tags/$1^{}")" \
@@ -474,6 +482,8 @@ main() {
     choose_path
   fi
 
+  [ "$DRY_RUN" -eq 1 ] || require_commit_in_release_repo
+
   rm -rf "$WORK"
   mkdir -p "$WORK"
   xcodegen generate --spec "$ROOT/project.yml" --project "$ROOT" >/dev/null
@@ -481,7 +491,8 @@ main() {
   step "1. Info.plist"
   local info_plist
   info_plist="$ROOT/$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -showBuildSettings 2>/dev/null \
-    | sed -n 's/^ *INFOPLIST_FILE = //p' | head -1)"
+    | sed -n 's/^ *INFOPLIST_FILE = //p' | head -1)" \
+    || die "xcodebuild could not read scheme $SCHEME in $PROJECT; is the project's name in project.yml the same as the scheme?"
   [ -f "$info_plist" ] || die "no Info.plist at $info_plist."
   require_ed_key "$info_plist"
   [ "$(plist_value "$info_plist" CFBundleVersion)" = "$(plist_value "$info_plist" CFBundleShortVersionString)" ] \

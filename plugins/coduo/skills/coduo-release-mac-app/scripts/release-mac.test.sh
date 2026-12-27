@@ -43,7 +43,12 @@ if [ "$1 $2" = "release view" ]; then
   echo "$GH_DRAFT $GH_TARGET"
 fi
 [ "$1 $2" = "release list" ] && echo v0.9.0
-if [ "$1" = api ]; then
+if [ "$1" = api ] && [[ "$2" == */commits/* ]]; then
+  case "${GH_COMMIT:-present}" in
+    missing) echo "gh: No commit found for SHA: ${2##*/} (HTTP 422)" >&2; exit 1 ;;
+    error) echo "gh: Bad credentials (HTTP 401)" >&2; exit 1 ;;
+  esac
+elif [ "$1" = api ]; then
   printf '%s\n' "## What's Changed" '### Improved' '* Faster switching by @a in https://github.com/o/r/pull/1' '' '**Full Changelog**: https://x'
 fi
 exit 0
@@ -99,6 +104,10 @@ grep -q 'release upload\|release create' "$GH_LOG" && fail "another commit's dra
 : >"$GH_LOG"
 GH_DRAFT=error check "gh failure stops" die publish_draft v1.0.0 a.dmg a.sig
 grep -q 'release upload\|release create' "$GH_LOG" && fail "gh failure went on to write a release"
+check "a commit the release repository has passes" pass require_commit_in_release_repo
+GH_COMMIT=missing check "a commit the release repository lacks is refused" die require_commit_in_release_repo
+GH_COMMIT=error check "a failed commit lookup is refused" die require_commit_in_release_repo
+grep -q 'could not read commit' "$TMP/check.out" || fail "a failed commit lookup was reported as a missing commit"
 
 export TOOL_LOG="$TMP/tools.log"
 printf '#!/usr/bin/env bash\necho "xcodegen $*" >>"$TOOL_LOG"\n' >"$TMP/bin/xcodegen"
@@ -270,7 +279,7 @@ dry_run() {
   : >"$GH_LOG"
   : >"$TOOL_LOG"
   printf '%s' "$XCODE_ACCOUNTS" >"$DEFAULTS_STORE"
-  out="$(cd "${RUN_IN:-$TMP/rel}" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} --dry-run 2>&1)"
+  out="$(cd "${RUN_IN:-$TMP/rel}" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} ${DRY_FLAG---dry-run} 2>&1)"
   code=$?
   printf '%s\n' "$out" >"$TMP/last-run.out"
   if [ "$code" = "$2" ] && grep -qF -- "$3" <<<"$out"; then
@@ -362,6 +371,7 @@ ls "$STALE/Library/Keychains" | grep -q '^\.coduo-build' && fail "a temp pass fi
 STUB_HAS_ID=0 STUB_SIGNER=22222222CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC keychain_run "with no SHA-1, a .p12 whose identity never shows up stops" 1 "holds no identity with SHA-1 22222222"
 GH_DRAFT=missing XCODEBUILD_FAIL=archive dry_run "a failing archive puts the Xcode accounts back" 65 ""
 GH_DRAFT=missing XCODEBUILD_FAIL=-exportArchive dry_run "a failing export puts the Xcode accounts back" 65 ""
+GH_DRAFT=missing XCODEBUILD_FAIL=-project dry_run "a scheme xcodebuild cannot read stops with a message" 1 "could not read scheme WalkieTalkie"
 GH_DRAFT=false dry_run "dry run refuses a published release" 1 "already published"
 GH_DRAFT=missing NM_SYMBOLS="0000 T _DialKitPanel" dry_run "a DialKit symbol stops the release" 1 "carries dialkit symbols"
 GH_DRAFT=missing ASSETS="Name: DemoPreview" dry_run "a DemoPreview asset stops the release" 1 "carries a DemoPreview asset"
@@ -395,6 +405,9 @@ logged "the archive builds the app's own project" "xcodebuild archive .*-project
 RUN_IN="$MONO/apps/other" GH_DRAFT=missing dry_run "the app next to it reads its own release file" 0 "nothing published"
 logged "the app next to it builds its own project" "xcodebuild archive .*-project $MONO/apps/other/Other\\.xcodeproj"
 RUN_IN="$MONO" dry_run "the root of a repository with several apps stops" 1 "no release/mac.json in $MONO;"
+GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a dry run works when the release repository lacks the commit" 0 "nothing published"
+DRY_FLAG= GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a real run stops when the release repository lacks the commit" 1 "o/walkie-talkie does not have commit"
+grep -q 'xcodebuild' "$TOOL_LOG" && fail "the real run started to build before it checked the release repository"
 echo x >"$MONO/apps/other/dirty.txt"
 RUN_IN="$MONO/apps/walkie" dry_run "a change in another app still counts as a dirty tree" 1 "the working tree is dirty"
 rm "$MONO/apps/other/dirty.txt"
