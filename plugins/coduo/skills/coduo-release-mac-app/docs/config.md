@@ -1,6 +1,6 @@
 # `release/mac.json`
 
-The app repo's whole release setup. `scripts/release-mac` reads it from the root of the checkout it runs in; the app's shim (`templates/release-mac.sh`) reads `skill_ref` and `skill_repo` from it.
+The app repo's whole release setup. `scripts/release-mac` reads it from the folder it runs in, or from the root of the checkout when that folder has none. In a repository with several apps, each app has its own `release/mac.json` and the script runs from that app's folder; the app's shim (`templates/release-mac.sh`) reads `skill_ref` and `skill_repo` from it.
 
 ```json
 {
@@ -46,11 +46,11 @@ The app repo's whole release setup. `scripts/release-mac` reads it from the root
 | `build_secrets` | no | xcodebuild settings read from Infisical `prod`, each value `<path>/<SECRET_NAME>`. They reach the archive through a private xcconfig, never the command line, and a Depot run masks them in its log. A missing one stops the release. |
 | `forbidden_symbols` | no | Case-insensitive strings that must not appear in `nm` of the Release executable (Debug-only packages). |
 | `forbidden_assets` | no | Names that must not appear in `assetutil --info` of the Release `Assets.car`. |
-| `cloud` | no | `{}`: a release with no flag builds on Depot; `--local` still builds on this Mac. Absent: every release builds on this Mac. |
+| `cloud` | no | `{}`: a release with no flag builds on Depot; `--local` still builds on this Mac. Absent: every release builds on this Mac. An app in a folder of its repository has no cloud build yet: the script stops and asks for `--local`. |
 
 ## What the script assumes of every app
 
-- `project.yml` at the repo root, `build/` ignored by git.
+- `project.yml` next to `release/`, `build/` ignored by git.
 - `CFBundleVersion` equals `CFBundleShortVersionString` in the Release Info.plist, and `SUPublicEDKey` is set.
 - Sparkle comes from Swift Package Manager (`generate_appcast` is taken from `build/spm`).
 - The tag is `v<version>`.

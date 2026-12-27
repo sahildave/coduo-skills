@@ -21,6 +21,12 @@ step() { printf '\n==> %s\n' "$*"; }
 
 config() { jq -r "$1 // empty" "$CONFIG"; }
 
+app_root() {
+  local top
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  if [ -f release/mac.json ]; then pwd -P; else printf '%s\n' "$top"; fi
+}
+
 load_config() {
   CONFIG="$ROOT/release/mac.json"
   [ -f "$CONFIG" ] || die "no release/mac.json in $ROOT; the schema is in the coduo-release-mac-app skill, docs/config.md."
@@ -377,6 +383,8 @@ choose_path() {
     local) ;;
     *)
       if [ -n "$CLOUD" ]; then
+        [ -z "$(git -C "$ROOT" rev-parse --show-prefix)" ] \
+          || die "the cloud build needs the app at the root of its repository, and this one is in a folder; run it with --local."
         RUN_PATH=depot
         say "Depot macOS runner, because release/mac.json has a cloud section; --local builds on this Mac"
       else
@@ -439,7 +447,7 @@ main() {
     shift
   done
   [ "$(uname -s)" = "Darwin" ] || die "macOS only."
-  ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run from inside the app's git checkout."
+  ROOT="$(app_root)" || die "run from inside the app's git checkout."
   command -v jq >/dev/null 2>&1 || die "jq is not installed."
   load_config
 

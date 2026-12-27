@@ -101,7 +101,7 @@ GH_DRAFT=error check "gh failure stops" die publish_draft v1.0.0 a.dmg a.sig
 grep -q 'release upload\|release create' "$GH_LOG" && fail "gh failure went on to write a release"
 
 export TOOL_LOG="$TMP/tools.log"
-printf '#!/usr/bin/env bash\n' >"$TMP/bin/xcodegen"
+printf '#!/usr/bin/env bash\necho "xcodegen $*" >>"$TOOL_LOG"\n' >"$TMP/bin/xcodegen"
 cat >"$TMP/bin/asc" <<'STUB'
 #!/usr/bin/env bash
 echo "asc $*" >>"$TOOL_LOG"
@@ -270,7 +270,7 @@ dry_run() {
   : >"$GH_LOG"
   : >"$TOOL_LOG"
   printf '%s' "$XCODE_ACCOUNTS" >"$DEFAULTS_STORE"
-  out="$(cd "$TMP/rel" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} --dry-run 2>&1)"
+  out="$(cd "${RUN_IN:-$TMP/rel}" && HOME="$home" TMPDIR="$TMP/secrets" PATH="$TMP/bin:$PATH" bash "$SCRIPT" ${DRY_ARGS:-} --dry-run 2>&1)"
   code=$?
   printf '%s\n' "$out" >"$TMP/last-run.out"
   if [ "$code" = "$2" ] && grep -qF -- "$3" <<<"$out"; then
@@ -372,6 +372,38 @@ git -C "$TMP/rel" tag v1.2.3 "$(git -C "$TMP/rel" -c user.name=t -c user.email=t
 GH_DRAFT=missing dry_run "a version already tagged elsewhere stops" 1 "exists on another commit"
 grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "the tag check ran only after the archive"
 git -C "$TMP/rel" push -q origin --delete v1.2.3 2>/dev/null && git -C "$TMP/rel" tag -d v1.2.3 >/dev/null
+
+MONO="$TMP/mono"
+git init -q --bare "$TMP/mono-origin.git"
+git clone -q "$TMP/mono-origin.git" "$MONO" 2>/dev/null
+for app in walkie other; do
+  mkdir -p "$MONO/apps/$app/release"
+  cp "$TMP/rel/Info.plist" "$MONO/apps/$app/"
+  cp "$TMP/rel/release/mac.json" "$MONO/apps/$app/release/"
+done
+jq '.scheme = "Other"' "$TMP/rel/release/mac.json" >"$MONO/apps/other/release/mac.json"
+printf 'build\n' >"$MONO/.gitignore"
+git -C "$MONO" add -A
+git -C "$MONO" -c user.name=t -c user.email=t@t commit -q -m mono
+git -C "$MONO" push -q origin HEAD 2>/dev/null
+MONO="$(cd "$MONO" && pwd -P)"
+RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "an app in a repository with several apps runs from its own folder" 0 "nothing published"
+logged "the project is generated in the app's folder" "xcodegen generate --spec $MONO/apps/walkie/project\\.yml --project $MONO/apps/walkie\$"
+logged "the archive builds the app's own project" "xcodebuild archive .*-project $MONO/apps/walkie/WalkieTalkie\\.xcodeproj .*-clonedSourcePackagesDirPath $MONO/apps/walkie/build/spm"
+[ -f "$MONO/apps/walkie/build/release/dmg/WalkieTalkie_1.2.3_universal.dmg.sig" ] && [ ! -e "$MONO/build" ] \
+  || fail "the build is not in the app's own folder"
+RUN_IN="$MONO/apps/other" GH_DRAFT=missing dry_run "the app next to it reads its own release file" 0 "nothing published"
+logged "the app next to it builds its own project" "xcodebuild archive .*-project $MONO/apps/other/Other\\.xcodeproj"
+RUN_IN="$MONO" dry_run "the root of a repository with several apps stops" 1 "no release/mac.json in $MONO;"
+echo x >"$MONO/apps/other/dirty.txt"
+RUN_IN="$MONO/apps/walkie" dry_run "a change in another app still counts as a dirty tree" 1 "the working tree is dirty"
+rm "$MONO/apps/other/dirty.txt"
+jq '.cloud = {}' "$TMP/rel/release/mac.json" >"$MONO/apps/walkie/release/mac.json"
+git -C "$MONO" -c user.name=t -c user.email=t@t commit -q -am cloud
+git -C "$MONO" push -q origin HEAD 2>/dev/null
+RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a cloud build of an app in a folder stops" 1 "run it with --local"
+[ -z "$(git -C "$MONO" ls-remote --tags origin)" ] || fail "the refused cloud build pushed a tag"
+RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing DRY_ARGS=--local dry_run "--local builds that app here" 0 "nothing published"
 
 for cfg in nocloud depot legacy; do mkdir -p "$TMP/cfg/$cfg/release"; done
 jq 'del(.build_settings, .build_secrets)' "$TMP/rel/release/mac.json" >"$TMP/cfg/nocloud/release/mac.json"
