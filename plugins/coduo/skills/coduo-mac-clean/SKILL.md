@@ -20,12 +20,12 @@ summary. What it offers, biggest first:
 | Half-finished model downloads (`*.incomplete`) | ticked | junk |
 | AI models: ComfyUI files, Ollama, Hugging Face, LM Studio, oMLX, Chrome's on-device model | **unticked** | must be downloaded again |
 | Stopped Tart VMs and Android emulators, one row each | **unticked** | never: set up again by hand |
-| Claude Cowork VM | **unticked** | downloaded again when Cowork is used |
+| Claude Cowork VM | **unticked** | its image downloads again; its session data does not |
 | Instruments recordings in temp folders, older than 24 hours | **unticked** | never |
 | Idle git worktrees under `~/code/worktrees`, one row per repo | **unticked** | `git worktree add` from the branch, which stays, then a reinstall |
 
-A build folder is offered only if git ignores it, it holds no tracked file, and nothing in it
-changed in the last two hours, so a session building in another worktree keeps its output.
+A build folder is offered only if git ignores it, it holds no tracked file, and nothing in its top
+two levels changed in the last two hours (checked again right before it is deleted), so a session building in another worktree keeps its output.
 Folders with "comfy" in the path are never scanned for build output.
 
 A worktree is offered only if all of these hold, checked again right before it is removed:
@@ -64,8 +64,8 @@ The picker needs a real terminal, so an agent never drives it through Bash.
 4. Report the "Freed N GB. Free now: M GB." line.
 
 `hooks/block-stray-cleanup.sh` (a PreToolUse Bash hook; the `coduo` plugin turns it on)
-refuses an agent's own delete in DerivedData, these caches or model folders, the cache-clean
-commands above, and `mac-clean -y` through Bash. It allows one `rm -rf` of literal
+refuses an agent's own delete in DerivedData, the package caches and the ComfyUI, Ollama, LM Studio
+and Hugging Face model folders, their cache-clean commands, and `mac-clean -y` through Bash. It allows one `rm -rf` of literal
 `DerivedData/<folder>` paths. To use it without the plugin, add it to `~/.claude/settings.json`
 under `hooks.PreToolUse` with matcher `Bash`.
 

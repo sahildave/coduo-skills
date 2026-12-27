@@ -59,6 +59,12 @@ in_use() {
   case "$RUNNING" in *"$1/"*) return 0 ;; esac
   return 1
 }
+holds_git_work() {
+  local repo
+  repo=$(git -C "$(dirname "$1")" rev-parse --show-toplevel 2>/dev/null) || return 1
+  git -C "$repo" check-ignore -q "$1" || return 0
+  [ -n "$(git -C "$repo" ls-files "$1" | head -1)" ]
+}
 BUILD_NAMES=(-name node_modules -o -name build -o -name .dart_tool -o -name target -o -name .gitsu-target -o -name .next -o -name .build -o -name DerivedData -o -name Pods -o -name .turbo -o -name .wrangler)
 
 echo "Free now: $(free_gb) GB. Scanning…" >&2
@@ -78,8 +84,13 @@ command -v brew >/dev/null && add_cmd "Homebrew old downloads" "$(size_kb "$(bre
 add_cmd "Simulators for removed iOS versions" 51200 "xcrun simctl delete unavailable"
 add_path "iOS DeviceSupport (copied again when the iPhone is plugged in)" "$L/Developer/Xcode/iOS DeviceSupport"
 touched_since "$HOME/.gradle/caches" "$IDLE_MIN" || add_path "Gradle caches" "$HOME/.gradle/caches"
-add_path "npx packages" "$HOME/.npm/_npx"
-add_path "Test browsers (Playwright, Puppeteer, Camoufox)" "$L/Caches/ms-playwright" "$HOME/.cache/puppeteer" "$L/Caches/camoufox"
+in_use "$HOME/.npm/_npx" || add_path "npx packages" "$HOME/.npm/_npx"
+BROWSERS=()
+for d in "$L"/Caches/ms-playwright/*-[0-9]* "$HOME/.cache/puppeteer" "$L/Caches/camoufox"; do
+  case "$d" in */mcp-*) continue ;; esac
+  in_use "$d" || BROWSERS+=("$d")
+done
+[ ${#BROWSERS[@]} -gt 0 ] && add_path "Test browsers (Playwright, Puppeteer, Camoufox)" "${BROWSERS[@]}"
 add_path "VS Code saved extension installers" "$L/Application Support/Code/CachedExtensionVSIXs"
 USER_TMP=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}; USER_TMP=${USER_TMP%/}
 add_path "Node compile cache" "$USER_TMP/node-compile-cache"
@@ -92,7 +103,7 @@ add_dirs "Mac app test copies, $(awk 'END{print NR}' "$WORK/copies") idle" "$WOR
 
 find /private/tmp -maxdepth 9 -mindepth 1 ! -user "$(id -un)" -prune -o -type d \( -name node_modules -o -name .build -o -name DerivedData -o -name .next -o -name .dart_tool -o -name Pods \) -prune -print 2>/dev/null |
 while IFS= read -r d; do
-  touched_since "$d" $((WT_IDLE_HOURS * 60)) || in_use "$(dirname "$d")" || printf '%s\n' "$d"
+  touched_since "$d" $((WT_IDLE_HOURS * 60)) || in_use "$(dirname "$d")" || holds_git_work "$d" || printf '%s\n' "$d"
 done > "$WORK/temp"
 if [ -s "$WORK/temp" ]; then
   echo; echo "Build output in /private/tmp, unchanged for $WT_IDLE_HOURS hours, biggest first:"
@@ -131,7 +142,7 @@ for d in "$HOME"/.android/avd/*.avd; do
   add_path "Android emulator: $n (gone for good)" "$d" "${d%.avd}.ini"
 done
 VM="$L/Application Support/Claude/vm_bundles"
-[ -d "$VM" ] && [ -z "$(lsof -w -t +D "$VM" 2>/dev/null)" ] && add_path "Claude Cowork VM (downloaded again when you use Cowork)" "$VM"
+[ -d "$VM" ] && [ -z "$(lsof -w -t +D "$VM" 2>/dev/null)" ] && add_path "Claude Cowork VM (its image downloads again, its session data does not)" "$VM"
 TRACES=(); while IFS= read -r f; do TRACES+=("$f"); done < <(
   find "$USER_TMP" /private/tmp -maxdepth 3 -user "$(id -un)" \( -name '*.ktrace' -o -name '*.trace' \) -mmin +$((WT_IDLE_HOURS * 60)) -prune -print 2>/dev/null)
 [ ${#TRACES[@]} -gt 0 ] && add_path "Instruments recordings in temp folders (gone for good)" "${TRACES[@]}"
@@ -143,8 +154,7 @@ DEFAULT=1
 while IFS= read -r d; do
   [[ "$d" =~ $SKIP_RE ]] && continue
   repo=$(git -C "$(dirname "$d")" rev-parse --show-toplevel 2>/dev/null) || continue
-  git -C "$repo" check-ignore -q "$d" || continue
-  [ -n "$(git -C "$repo" ls-files "$d" | head -1)" ] && continue
+  holds_git_work "$d" && continue
   touched_since "$d" "$IDLE_MIN" && continue
   printf '%s\t%s\t%s\n' "$(du -sk "$d" 2>/dev/null | cut -f1)" "$repo" "$d"
 done > "$WORK/dirs"
@@ -265,7 +275,7 @@ sort -t$'\t' -k1,1rn "$PLAN" -o "$PLAN"
 total=$(awk -F'\t' '$5!="0"{t+=$1} END{print t+0}' "$PLAN")
 [ "$total" -eq 0 ] && { echo "Nothing to clean."; exit 0; }
 echo
-awk -F'\t' '{printf "%9s  %s\n", sprintf("%.1f GB", $1/1048576), $2}' "$PLAN"
+awk -F'\t' '{printf "%s %9s  %s\n", ($5=="0" ? "[ ]" : "[x]"), sprintf("%.1f GB", $1/1048576), $2}' "$PLAN"
 echo "Ticked: $(gb "$total") at most, because files that share disk space are counted more than once"
 
 for d in "$HOME/.claude/projects" "$HOME/Downloads" "$L/Developer/CoreSimulator/Devices" "$L/Group Containers/HUAQ24HBR6.dev.orbstack" /private/tmp; do
@@ -328,7 +338,11 @@ while IFS=$'\t' read -r kb label kind target on; do
     path) IFS=$'\x1f' read -r -a paths <<< "$target"
           for p in "${paths[@]}"; do [ -n "$p" ] && rm -rf "$p" 2>/dev/null; done ;;
     cmd)  eval "$target" >/dev/null 2>&1 ;;
-    dirs) tr '\n' '\0' < "$target" | xargs -0 rm -rf 2>/dev/null ;;
+    dirs) list_process_cwds; RUNNING=$(ps -axww -o command=)
+          while IFS= read -r d; do
+            if touched_since "$d" "$IDLE_MIN" || in_use "$d"; then echo "  kept ${d/#$HOME/~}: in use since the scan"
+            else rm -rf "$d" 2>/dev/null; fi
+          done < "$target" ;;
     worktrees) while IFS=$'\t' read -r main p _; do remove_worktree "$p" "$main"; done < "$target" ;;
   esac
 done < "$PLAN"
