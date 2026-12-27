@@ -21,6 +21,12 @@ step() { printf '\n==> %s\n' "$*"; }
 
 config() { jq -r "$1 // empty" "$CONFIG"; }
 
+app_root() {
+  local top
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || return 1
+  if [ -f release/mac.json ]; then pwd -P; else printf '%s\n' "$top"; fi
+}
+
 load_config() {
   CONFIG="$ROOT/release/mac.json"
   [ -f "$CONFIG" ] || die "no release/mac.json in $ROOT; the schema is in the coduo-release-mac-app skill, docs/config.md."
@@ -184,6 +190,14 @@ $(git -C "$ROOT" status --short)"
   git -C "$ROOT" fetch origin --quiet || die "git fetch origin failed."
   git -C "$ROOT" merge-base --is-ancestor HEAD "origin/$branch" 2>/dev/null \
     || die "HEAD is not on origin/$branch; push first."
+}
+
+require_commit_in_release_repo() {
+  local sha out
+  sha="$(git -C "$ROOT" rev-parse HEAD)"
+  out="$(gh api "repos/$REPO/commits/$sha" --jq .sha 2>&1)" && return 0
+  grep -qE 'HTTP (404|422)' <<<"$out" || die "gh could not read commit $sha on $REPO: $out"
+  die "$REPO does not have commit $sha, so a draft there could not point at the code it was built from. Drafting a release from this repository is not supported yet; --dry-run works."
 }
 
 require_tag_at_head() {
@@ -377,6 +391,8 @@ choose_path() {
     local) ;;
     *)
       if [ -n "$CLOUD" ]; then
+        [ -z "$(git -C "$ROOT" rev-parse --show-prefix)" ] \
+          || die "the cloud build needs the app at the root of its repository, and this one is in a folder; run it with --local."
         RUN_PATH=depot
         say "Depot macOS runner, because release/mac.json has a cloud section; --local builds on this Mac"
       else
@@ -439,7 +455,7 @@ main() {
     shift
   done
   [ "$(uname -s)" = "Darwin" ] || die "macOS only."
-  ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run from inside the app's git checkout."
+  ROOT="$(app_root)" || die "run from inside the app's git checkout."
   command -v jq >/dev/null 2>&1 || die "jq is not installed."
   load_config
 
@@ -466,6 +482,8 @@ main() {
     choose_path
   fi
 
+  [ "$DRY_RUN" -eq 1 ] || require_commit_in_release_repo
+
   rm -rf "$WORK"
   mkdir -p "$WORK"
   xcodegen generate --spec "$ROOT/project.yml" --project "$ROOT" >/dev/null
@@ -473,7 +491,8 @@ main() {
   step "1. Info.plist"
   local info_plist
   info_plist="$ROOT/$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -showBuildSettings 2>/dev/null \
-    | sed -n 's/^ *INFOPLIST_FILE = //p' | head -1)"
+    | sed -n 's/^ *INFOPLIST_FILE = //p' | head -1)" \
+    || die "xcodebuild could not read scheme $SCHEME in $PROJECT; is the project's name in project.yml the same as the scheme?"
   [ -f "$info_plist" ] || die "no Info.plist at $info_plist."
   require_ed_key "$info_plist"
   [ "$(plist_value "$info_plist" CFBundleVersion)" = "$(plist_value "$info_plist" CFBundleShortVersionString)" ] \
