@@ -1,7 +1,7 @@
 #!/bin/bash
 # mac-clean: free disk space by removing caches and build output that rebuild on their own.
 #   mac-clean            scan, have Claude explain the plan, pick what to delete, then delete
-#   mac-clean -y         delete the ticked-by-default rows without the picker (never models or worktrees)
+#   mac-clean -y         delete the ticked-by-default rows without the picker (never the rows that start unticked)
 #   mac-clean --no-claude  skip the Claude summary
 #   mac-clean --dry-run  scan and explain only
 set -uo pipefail
@@ -43,10 +43,33 @@ add_path() { # label path...
 }
 add_cmd() { # label kb command
   [ "$2" -lt 51200 ] && return
-  printf '%s\t%s\tcmd\t%s\n' "$2" "$1" "$3" >> "$PLAN"
+  printf '%s\t%s\tcmd\t%s\t%s\n' "$2" "$1" "$3" "$DEFAULT" >> "$PLAN"
 }
 
+add_dirs() {
+  [ -s "$2" ] || return
+  local kb; kb=$(tr '\n' '\0' < "$2" | xargs -0 du -sk 2>/dev/null | awk '{t+=$1} END{print t+0}')
+  [ "$kb" -lt 51200 ] && return
+  printf '%s\t%s\tdirs\t%s\t%s\n' "$kb" "$1" "$2" "$DEFAULT" >> "$PLAN"
+}
+touched_since() { [ -n "$(find "$1" -maxdepth 2 -mmin "-$2" -print -quit 2>/dev/null)" ]; }
+list_process_cwds() { CWDS=$(lsof -w -d cwd -Fn 2>/dev/null | sed -n 's|^n\(.*\)$|n\1/|p'); }
+in_use() {
+  case "$CWDS" in ''|*"n$1/"*) return 0 ;; esac
+  case "$RUNNING" in *"$1/"*) return 0 ;; esac
+  return 1
+}
+holds_git_work() {
+  local repo
+  repo=$(git -C "$(dirname "$1")" rev-parse --show-toplevel 2>/dev/null) || return 1
+  git -C "$repo" check-ignore -q "$1" || return 0
+  [ -n "$(git -C "$repo" ls-files "$1" | head -1)" ]
+}
+BUILD_NAMES=(-name node_modules -o -name build -o -name .dart_tool -o -name target -o -name .gitsu-target -o -name .next -o -name .build -o -name DerivedData -o -name Pods -o -name .turbo -o -name .wrangler)
+
 echo "Free now: $(free_gb) GB. Scanning…" >&2
+list_process_cwds
+RUNNING=$(ps -axww -o command=)
 
 L=$HOME/Library
 add_path "Xcode DerivedData (build cache)" "$L/Developer/Xcode/DerivedData"
@@ -59,6 +82,35 @@ command -v uv   >/dev/null && add_cmd "uv cache"   "$(size_kb "$HOME/.cache/uv")
 command -v pnpm >/dev/null && add_cmd "pnpm store (prunes the unused part of this)" "$(size_kb "$L/pnpm")" "pnpm store prune"
 command -v brew >/dev/null && add_cmd "Homebrew old downloads" "$(size_kb "$(brew --cache 2>/dev/null)")" "brew cleanup -s --prune=all"
 add_cmd "Simulators for removed iOS versions" 51200 "xcrun simctl delete unavailable"
+add_path "iOS DeviceSupport (copied again when the iPhone is plugged in)" "$L/Developer/Xcode/iOS DeviceSupport"
+touched_since "$HOME/.gradle/caches" "$IDLE_MIN" || add_path "Gradle caches" "$HOME/.gradle/caches"
+in_use "$HOME/.npm/_npx" || add_path "npx packages" "$HOME/.npm/_npx"
+BROWSERS=()
+for d in "$L"/Caches/ms-playwright/*-[0-9]* "$HOME/.cache/puppeteer" "$L/Caches/camoufox"; do
+  case "$d" in */mcp-*) continue ;; esac
+  in_use "$d" || BROWSERS+=("$d")
+done
+[ ${#BROWSERS[@]} -gt 0 ] && add_path "Test browsers (Playwright, Puppeteer, Camoufox)" "${BROWSERS[@]}"
+add_path "VS Code saved extension installers" "$L/Application Support/Code/CachedExtensionVSIXs"
+USER_TMP=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR)}; USER_TMP=${USER_TMP%/}
+add_path "Node compile cache" "$USER_TMP/node-compile-cache"
+
+for d in "$HOME"/.cache/coduo-off-desktop/*/; do
+  d=${d%/}
+  [ -d "$d" ] && ! touched_since "$d" "$IDLE_MIN" && ! in_use "$d" && printf '%s\n' "$d"
+done > "$WORK/copies"
+add_dirs "Mac app test copies, $(awk 'END{print NR}' "$WORK/copies") idle" "$WORK/copies"
+
+find /private/tmp -maxdepth 9 -mindepth 1 ! -user "$(id -un)" -prune -o -type d \( -name node_modules -o -name .build -o -name DerivedData -o -name .next -o -name .dart_tool -o -name Pods \) -prune -print 2>/dev/null |
+while IFS= read -r d; do
+  touched_since "$d" $((WT_IDLE_HOURS * 60)) || in_use "$(dirname "$d")" || holds_git_work "$d" || printf '%s\n' "$d"
+done > "$WORK/temp"
+if [ -s "$WORK/temp" ]; then
+  echo; echo "Build output in /private/tmp, unchanged for $WT_IDLE_HOURS hours, biggest first:"
+  tr '\n' '\0' < "$WORK/temp" | xargs -0 du -sk 2>/dev/null | sort -rn | awk '$1>=51200' |
+    while IFS=$'\t' read -r kb d; do echo "  $(gb "$kb")  $d"; done
+  add_dirs "Build output in /private/tmp, $(awk 'END{print NR}' "$WORK/temp") folders" "$WORK/temp"
+fi
 
 # Half-finished model downloads are junk; finished models are not (they must be downloaded again), so those start unticked.
 COMFY=(); for d in "$HOME"/ComfyUI*; do [ -d "$d" ] && COMFY+=("$d"); done
@@ -75,18 +127,35 @@ for d in "$HOME"/.cache/huggingface/hub/models--* "$HOME"/.lmstudio/models/*/*; 
   [ -d "$d" ] || continue
   n=$(basename "$d"); n=${n#models--}; add_path "Model (Hugging Face/LM Studio): ${n//--//}" "$d"
 done
+add_path "Model (oMLX): all models" "$HOME/.omlx/models"
+add_path "Model (Chrome): on-device model" "$L/Application Support/Google/Chrome/OptGuideOnDeviceModel"
+
+if command -v tart >/dev/null; then
+  while IFS= read -r n; do
+    add_cmd "Tart VM: $n (gone for good)" "$(size_kb "$HOME/.tart/vms/$n")" "tart delete $(printf %q "$n")"
+  done < <(tart list 2>/dev/null | awk '$1=="local" && $NF=="stopped"{print $2}')
+fi
+for d in "$HOME"/.android/avd/*.avd; do
+  [ -d "$d" ] || continue
+  n=$(basename "$d" .avd)
+  grep -qE -- "(-avd |@)$n( |$)" <<< "$RUNNING" && continue
+  add_path "Android emulator: $n (gone for good)" "$d" "${d%.avd}.ini"
+done
+VM="$L/Application Support/Claude/vm_bundles"
+[ -d "$VM" ] && [ -z "$(lsof -w -t +D "$VM" 2>/dev/null)" ] && add_path "Claude Cowork VM (its image downloads again, its session data does not)" "$VM"
+TRACES=(); while IFS= read -r f; do TRACES+=("$f"); done < <(
+  find "$USER_TMP" /private/tmp -maxdepth 3 -user "$(id -un)" \( -name '*.ktrace' -o -name '*.trace' \) -mmin +$((WT_IDLE_HOURS * 60)) -prune -print 2>/dev/null)
+[ ${#TRACES[@]} -gt 0 ] && add_path "Instruments recordings in temp folders (gone for good)" "${TRACES[@]}"
 DEFAULT=1
 
 # Build output inside git repos: only folders git ignores, holds no tracked file, and nobody touched recently.
 # One item per repo, so you can keep the repos you are working in.
-[ ${#CODE_DIRS[@]} -gt 0 ] && find "${CODE_DIRS[@]}" -maxdepth 7 -type d \( -name node_modules -o -name build -o -name .dart_tool \
-  -o -name target -o -name .next -o -name .build -o -name Pods -o -name .turbo -o -name .wrangler \) -prune -print 2>/dev/null |
+[ ${#CODE_DIRS[@]} -gt 0 ] && find "${CODE_DIRS[@]}" -maxdepth 7 -type d \( "${BUILD_NAMES[@]}" \) -prune -print 2>/dev/null |
 while IFS= read -r d; do
   [[ "$d" =~ $SKIP_RE ]] && continue
   repo=$(git -C "$(dirname "$d")" rev-parse --show-toplevel 2>/dev/null) || continue
-  git -C "$repo" check-ignore -q "$d" || continue
-  [ -n "$(git -C "$repo" ls-files "$d" | head -1)" ] && continue
-  [ -n "$(find "$d" -maxdepth 2 -mmin -$IDLE_MIN -print -quit 2>/dev/null)" ] && continue
+  holds_git_work "$d" && continue
+  touched_since "$d" "$IDLE_MIN" && continue
   printf '%s\t%s\t%s\n' "$(du -sk "$d" 2>/dev/null | cut -f1)" "$repo" "$d"
 done > "$WORK/dirs"
 if [ -s "$WORK/dirs" ]; then
@@ -108,10 +177,8 @@ if [ -s "$WORK/dirs" ]; then
   fi
 fi
 
-BUILD_NAMES=(-name node_modules -o -name build -o -name .dart_tool -o -name target -o -name .next -o -name .build -o -name Pods -o -name .turbo -o -name .wrangler)
 KEY_FILE_RE='(^|/)(\.env[^/]*|\.dev\.vars[^/]*|key\.properties|[^/]*\.(jks|keystore|p8|p12|pem|mobileprovision))$'
 
-list_process_cwds() { CWDS=$(lsof -w -d cwd -Fn 2>/dev/null | sed -n 's|^n\(.*\)$|n\1/|p'); }
 main_clone() { git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'; }
 last_active() {
   /usr/bin/stat -f %m "$2/index" "$2/logs/HEAD" "$(transcripts "$1")"/*.jsonl 2>/dev/null | sort -rn | sed -n 1p
@@ -208,13 +275,20 @@ sort -t$'\t' -k1,1rn "$PLAN" -o "$PLAN"
 total=$(awk -F'\t' '$5!="0"{t+=$1} END{print t+0}' "$PLAN")
 [ "$total" -eq 0 ] && { echo "Nothing to clean."; exit 0; }
 echo
-awk -F'\t' '{printf "%9s  %s\n", sprintf("%.1f GB", $1/1048576), $2}' "$PLAN"
-echo "Ticked: about $(gb "$total") (models and worktrees start unticked)"
+awk -F'\t' '{printf "%s %9s  %s\n", ($5=="0" ? "[ ]" : "[x]"), sprintf("%.1f GB", $1/1048576), $2}' "$PLAN"
+echo "Ticked: $(gb "$total") at most, because files that share disk space are counted more than once"
+
+for d in "$HOME/.claude/projects" "$HOME/Downloads" "$L/Developer/CoreSimulator/Devices" "$L/Group Containers/HUAQ24HBR6.dev.orbstack" /private/tmp; do
+  [ -d "$d" ] || continue
+  kb=$(size_kb "$d")
+  [ "$kb" -ge 5242880 ] && printf '%9s  %s\n' "$(gb "$kb")" "${d/#$HOME/~}"
+done > "$WORK/look"
+[ -s "$WORK/look" ] && { echo; echo "Also big, never deleted as a whole here:"; cat "$WORK/look"; }
 
 if [ "$CLAUDE" = 1 ] && command -v claude >/dev/null; then
   echo; echo "Claude:"
   awk -F'\t' '{printf "%.1f GB  %s\n", $1/1048576, $2}' "$PLAN" |
-    claude -p --model haiku "This is a disk cleanup plan for a Mac developer. Nothing has been deleted yet: write in the future tense. Rows starting with "Model" are AI models: they must be downloaded again if deleted, and start unticked. Rows starting with Worktrees are idle, clean git worktrees: the checkout is deleted, its branch stays, and they start unticked. Everything else is a cache or build output that rebuilds on demand. In 4-6 short plain lines, tell the owner what will be deleted, the cost (which projects will need a slower first build or reinstall), and anything they might want to keep. No headers, no preamble." 2>/dev/null || echo "(Claude unavailable)"
+    claude -p --model haiku "This is a disk cleanup plan for a Mac developer. Nothing has been deleted yet: write in the future tense. Rows starting with "Model" are AI models: they must be downloaded again if deleted, and start unticked. Rows starting with Worktrees are idle, clean git worktrees: the checkout is deleted, its branch stays, and they start unticked. Tart VMs, Android emulators, the Claude Cowork VM and Instruments recordings also start unticked, and the ones marked gone for good do not come back. Everything else is a cache or build output that rebuilds on demand. In 4-6 short plain lines, tell the owner what will be deleted, the cost (which projects will need a slower first build or reinstall), and anything they might want to keep. No headers, no preamble." 2>/dev/null || echo "(Claude unavailable)"
 fi
 [ "$DRY" = 1 ] && exit 0
 if [ "$YES" = 0 ] && ! [ -t 0 ]; then
@@ -222,7 +296,7 @@ if [ "$YES" = 0 ] && ! [ -t 0 ]; then
   exit 1
 fi
 
-# Picker: every row but models and worktrees starts ticked. Up/down to move, space to tick or untick, a for the rows that start ticked, Enter to delete, q to quit.
+# Picker: rows that rebuild on their own start ticked. Up/down to move, space to tick or untick, a for the rows that start ticked, Enter to delete, q to quit.
 LABELS=(); KBS=(); SEL=(); STARTS=()
 while IFS=$'\t' read -r kb label _ _ on; do LABELS+=("$label"); KBS+=("$kb"); SEL+=("${on:-1}"); STARTS+=("${on:-1}"); done < "$PLAN"
 N=${#LABELS[@]}
@@ -264,7 +338,11 @@ while IFS=$'\t' read -r kb label kind target on; do
     path) IFS=$'\x1f' read -r -a paths <<< "$target"
           for p in "${paths[@]}"; do [ -n "$p" ] && rm -rf "$p" 2>/dev/null; done ;;
     cmd)  eval "$target" >/dev/null 2>&1 ;;
-    dirs) tr '\n' '\0' < "$target" | xargs -0 rm -rf 2>/dev/null ;;
+    dirs) list_process_cwds; RUNNING=$(ps -axww -o command=)
+          while IFS= read -r d; do
+            if touched_since "$d" "$IDLE_MIN" || in_use "$d"; then echo "  kept ${d/#$HOME/~}: in use since the scan"
+            else rm -rf "$d" 2>/dev/null; fi
+          done < "$target" ;;
     worktrees) while IFS=$'\t' read -r main p _; do remove_worktree "$p" "$main"; done < "$target" ;;
   esac
 done < "$PLAN"
