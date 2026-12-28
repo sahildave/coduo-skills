@@ -11,7 +11,6 @@ Contents:
 3. When `passed` is not done
 4. Reading a failure
 5. Reviews, closeouts and merges
-6. Wave mode
 
 ## 1. Launching
 
@@ -26,7 +25,7 @@ Contents:
   and stop any whose builder is gone: the daemon outlives the command, even a failed one.
 - **Config is read once, at process start.** Editing `maxParallel` or anything else in
   `.afk-setup/config.yaml` mid-run changes nothing until the next `afk epic`.
-- **Install dependencies per wave, on the base.** No lane can install (edits to
+- **Install dependencies per epic, on the base.** No lane can install (edits to
   the root `package.json` and JavaScript lockfiles are reverted). Install only what this epic needs: a native SDK installed months
   early still has to build, and the epic may switch provider before it runs.
 - **Clearing one blocker does not unblock the epic.** A missing dependency, a `gate: before`
@@ -48,6 +47,15 @@ Contents:
 - **Prove the base is green under load.** `afk preflight --baseline` runs every
   `baselineChecks` command on the base. A test that passes alone and fails under full-suite
   load will fail inside the run too; fix it before launch.
+- **A partial `.afk-setup/config.yaml` is worse than none.** It replaces the defaults
+  wholesale. Write `defaultChecks`, `agent.runtime` and `maxParallel`, or nothing.
+- **Tests in an unattended repo never execute AppleScript.** It raises a macOS consent
+  dialog nobody is there to click, and the suite hangs behind it. Prove scripting through a
+  sending seam; a suite that must touch `NSAppleScript` runs `.serialized` on the main actor.
+- **Untrack `Package.resolved` in a repo built by both SPM and xcodegen.** Its hash depends
+  on the worktree path, so no committed copy survives the dirty-tree gate.
+- **A root view or app delegate that many tickets own:** give each later ticket
+  `depends_on` every earlier owner of its files, so no two lanes edit it at once.
 
 ## 2. State, worktrees and restarts
 
@@ -147,34 +155,3 @@ Contents:
   relaunch once.
 - **Resolve every merge conflict with `/resolving-merge-conflicts`**, and name the skill in
   any merge brief. A brief that did not name it got hand-rolled text surgery.
-
-## 6. Wave mode
-
-`docs/wave-mode.md` is the reference.
-
-- **Launch and resume from the base-branch checkout.** The driver refuses any other.
-- **Stop a wave with `afk wave stop`, then check by cwd.** Lanes are separate processes;
-  find survivors with `lsof -a -d cwd | grep <wave>`, never by command-line grep. A SIGTERM
-  from a sandboxed shell can fail while `kill -0` reads as dead: re-check with `lsof`.
-- **Teardown order is worktree, prune, branch.** `git branch -D wave-NN` fails quietly while
-  a worktree holds it, and the next launch reuses the stale branch. Check with
-  `git branch | grep wave-`.
-- **A commit to the base mid-wave strands the wave**, because the fast-forward needs the base
-  as an ancestor. A fix committed after launch never reaches a recorded wave: wipe that
-  zero-work record and relaunch. A task dead after its attempts is terminal, and its passed
-  siblings still land.
-- **A partial `.afk-setup/config.yaml` is worse than none.** It replaces the defaults
-  wholesale. Write `defaultChecks`, `agent.runtime` and `maxParallel`, or nothing.
-- **Check `tasks-todo/` for lane-written files at every wave boundary.** A `needs-human` file
-  refuses the whole directory at the next cut. `afk wave validate` names it. Fix on the base,
-  `git mv` it to `tasks-done/` with status `ready-for-agent`.
-- **Diff `tasks-done/` against `.wave-log.json` at each boundary.** A task with no `passed`
-  record re-runs in every later wave, including tasks a closeout fixer wrote and finished.
-  Use `afk wave accept <dir> <task-id>` for a blocked no-op.
-- **Tests in an unattended repo never execute AppleScript.** It raises a macOS consent
-  dialog nobody is there to click, and the suite hangs behind it. Prove scripting through a
-  sending seam; a suite that must touch `NSAppleScript` runs `.serialized` on the main actor.
-- **Untrack `Package.resolved` in a repo built by both SPM and xcodegen.** Its hash depends
-  on the worktree path, so no committed copy survives the dirty-tree gate.
-- **A root view or app delegate that many tasks own:** give a mid-run task `blocked_by` on
-  every earlier owner of its files, or the driver's cut drops it.
