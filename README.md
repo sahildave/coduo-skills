@@ -27,7 +27,7 @@ This repo is a Claude Code plugin marketplace with two plugins:
 
 | Plugin | What it is |
 |---|---|
-| `coduo` | The 29 skills below, hosted here |
+| `coduo` | The 28 skills below, hosted here |
 | `mattpocock-skills` | Uses as base [Matt Pocock's engineering skills](https://github.com/mattpocock/skills), installed from upstream. `coduo-epic`, `coduo-tickets` and `coduo-implement` wrap his `to-spec`, `to-tickets` and `implement`, and the coduo-afk closeout review runs his `code-review`. Re-vendored so agents can invoke them. |
 
 ## Install
@@ -76,7 +76,6 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 
 - `coduo-implement` — implement a spec or tickets with fidelity checks: experience criteria first, every stub finished or ticketed, verification shown, not described.
 - `coduo-no-comments` — prune the comments a change adds, and turn the ones hiding a workaround or a policy into code. The last build step of `coduo-implement`. Or sweep a whole repo and install `scripts/no-comments`, a lint that fails on any new comment. Adapted from [pstack's no-comments](https://github.com/cursor/plugins/tree/main/pstack/skills/no-comments).
-- `coduo-tasks` — write a `tasks/` folder for an overnight run with no tracker and no PRs (slash-only).
 - `coduo-housekeeping` — close shipped-but-open tickets, file untracked work, and route what is left to an agent or a person.
 - `coduo-secret-paste` — have the owner paste a secret into Infisical (and Depot CI) from a real terminal, so no agent ever sees the value.
 - `coduo-testflight` — send a pushed commit to TestFlight in the cloud (Xcode Cloud's free hours first, Depot's macOS runner past them, one build number sequence), from a cloud session with no Mac too, and give each app the standard TestFlight groups and encryption answer.

@@ -91,11 +91,10 @@ values come from the HTML/JSX while the PNG is the vision judge's picture.
 
 ## 5. Commit and close the gate
 
-Commit boards, baselines, INDEX and the task-file change together on the branch
-the run uses as `--base`. If the export was a human gate (`gate: before` in a
-task file), delete that line and move the task to `tasks-done/` with `status:
-ready-for-agent` (the loader refuses any other status there); `afk wave
-validate tasks/` should report it `[done]`.
+Commit boards, baselines and INDEX together on the epic's base branch. If the
+export was a human gate (`gate: before` on its task in the epic's `afk:` block),
+release it the way `afk validate`'s stop forecast says: launch with
+`--task=<id>`, then a plain relaunch.
 
 Update the run's GOAL / spec: where the three forms live, what each is for, and
 that Paper is out of bounds for a lane. Leave the Paper URL for humans.
