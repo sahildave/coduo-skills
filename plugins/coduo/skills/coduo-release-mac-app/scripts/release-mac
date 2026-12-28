@@ -202,6 +202,7 @@ find_source_repository() {
   RELEASE_BRANCH="$(gh api "repos/$REPO" --jq .default_branch 2>&1)" || die "gh could not read $REPO: $RELEASE_BRANCH"
   [ "$RUN_PATH" = local ] || die "the cloud build needs the app's code in $REPO, which does not have commit $sha; run it with --local."
   SOURCE_IS_ELSEWHERE=1
+  say "the code is in $(git -C "$ROOT" remote get-url origin | sed 's#//[^/@]*@#//#'); the draft goes to $REPO"
   [ "$DRY_RUN" -eq 1 ] || NOTES_MODE=file
 }
 

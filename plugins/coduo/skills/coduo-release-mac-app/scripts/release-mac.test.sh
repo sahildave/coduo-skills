@@ -452,6 +452,7 @@ RUN_IN="$MONO/apps/other" GH_DRAFT=missing dry_run "the app next to it reads its
 logged "the app next to it builds its own project" "xcodebuild archive .*-project $MONO/apps/other/Other\\.xcodeproj"
 RUN_IN="$MONO" dry_run "the root of a repository with several apps stops" 1 "no release/mac.json in $MONO;"
 GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a dry run works when the release repository lacks the commit" 0 "nothing published"
+grep -qxF "release-mac: the code is in $TMP/mono-origin.git; the draft goes to o/walkie-talkie" "$TMP/last-run.out" || fail "the run did not say where the code is and where the draft goes"
 DRY_FLAG= GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a real run without written notes stops" 1 "write the user-facing notes first: release-notes/1.2.3.md"
 grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "the real run started to build before it looked for the notes"
 GH_COMMIT=missing GH_TAG=present RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a version the release repository already has stops" 1 "already has tag v1.2.3"

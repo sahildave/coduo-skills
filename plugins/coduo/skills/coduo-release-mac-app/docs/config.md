@@ -58,10 +58,10 @@ The app repo's whole release setup. `scripts/release-mac` reads it from the fold
 
 ## Code in another repository
 
-When `repo` does not have the commit, the app's code lives elsewhere, as with several apps in one repository whose downloads stay in one repository per app. The script sees this by itself. Then:
+When `repo` does not have the commit, the app's code lives elsewhere, as with several apps in one repository whose downloads stay in one repository per app. The script sees this by itself and says it before the build, also in a dry run. Then:
 
 - The draft goes to `repo` as `v<version>`, on that repository's default branch, so the download route and update feed keep reading what they read today.
 - Just before the draft, the commit is tagged `<app folder>/v<version>` in the repository the code is in. That tag says what a release was built from.
-- A version that `repo` already has a tag for is refused, and so is one tagged on another commit. A retry uploads into the draft only from the tagged commit.
+- A version that `repo` already has a tag for is refused, and so is one tagged on another commit. A retry uploads into the draft only from the tagged commit, so a fix to the code after that tag needs a new version.
 - `release-notes/<version>.md` in the app's folder is required before the build, because GitHub would write notes from the wrong repository. A dry run does not need it.
 - Only `--local` builds; the cloud build is refused.
