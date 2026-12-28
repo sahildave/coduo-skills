@@ -22,7 +22,7 @@ The script checks the tree, the Info.plist, the tag and any draft locally first,
 
 ## Steps
 
-1. **Bump the version, by hand.** `CFBundleShortVersionString` and `CFBundleVersion` in the app's Info.plist, equal to each other; commit and push. The tag is `v<version>`; a mismatch makes the updater offer one version and install another.
+1. **Bump the version, by hand.** `CFBundleShortVersionString` and `CFBundleVersion` in the app's Info.plist, equal to each other; commit and push. The tag is `v<version>`; a mismatch makes the updater offer one version and install another. When the code is not in the config's `repo`, write `release-notes/<version>.md` too ([docs/config.md](docs/config.md#code-in-another-repository)).
 2. **Preflight (script).** Refuses unless the tree is clean, HEAD is on `origin/<branch>`, the version files agree, and an existing tag points at HEAD.
 3. **Secrets (script).** Reads the signing-key pin, `build_secrets` and the update-signing key from Infisical `prod` at build time, pinned so a build never falls back to dev keys. Prints names and short hashes, never values.
 4. **Build, sign, notarize (script).** Archives Release for the Developer ID identity pinned by SHA-1, never the keychain's first hit. The DMG window (app left, Applications right) comes from `scripts/dmg-layout.py` through a pinned `dmgbuild`. Notarization reads `notarytool`'s JSON `status`, because the exit code lies; anything but `Accepted` is fatal. Then staples and validates the DMG.
