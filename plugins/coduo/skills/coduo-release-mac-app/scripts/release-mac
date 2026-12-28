@@ -5,6 +5,8 @@ SKILL_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 XCODE_DOMAIN=com.apple.dt.Xcode
 XCODE_ACCOUNTS_KEY=DVTDeveloperAccountManagerAppleIDLists
 HOLDS_ACCOUNTS_LOCK=0
+SOURCE_IS_ELSEWHERE=0
+RELEASE_BRANCH=""
 STALE_LOCK_SECONDS=10
 XCCONFIG_COMMENT_START=//
 XCCONFIG_LITERAL_SLASHES='/$()/'
@@ -192,25 +194,55 @@ $(git -C "$ROOT" status --short)"
     || die "HEAD is not on origin/$branch; push first."
 }
 
-require_commit_in_release_repo() {
+find_source_repository() {
   local sha out
   sha="$(git -C "$ROOT" rev-parse HEAD)"
   out="$(gh api "repos/$REPO/commits/$sha" --jq .sha 2>&1)" && return 0
   grep -qE 'HTTP (404|422)' <<<"$out" || die "gh could not read commit $sha on $REPO: $out"
-  die "$REPO does not have commit $sha, so a draft there could not point at the code it was built from. Drafting a release from this repository is not supported yet; --dry-run works."
+  RELEASE_BRANCH="$(gh api "repos/$REPO" --jq .default_branch 2>&1)" || die "gh could not read $REPO: $RELEASE_BRANCH"
+  [ "$RUN_PATH" = local ] || die "the cloud build needs the app's code in $REPO, which does not have commit $sha; run it with --local."
+  SOURCE_IS_ELSEWHERE=1
+  say "the code is in $(git -C "$ROOT" remote get-url origin | sed 's#//[^/@]*@#//#'); the draft goes to $REPO"
+  [ "$DRY_RUN" -eq 1 ] || NOTES_MODE=file
 }
 
-require_tag_at_head() {
+source_tag() {
+  local folder
+  folder="$(git -C "$ROOT" rev-parse --show-prefix)"
+  folder="${folder%/}"
+  folder="${folder##*/}"
+  printf '%sv%s' "${folder:+$folder/}" "$1"
+}
+
+commit_of_tag() {
   local refs
   refs="$(git -C "$ROOT" ls-remote --tags origin "refs/tags/$1" "refs/tags/$1^{}")" \
     || die "git ls-remote origin failed."
-  [ -n "$refs" ] || return 0
-  [ "$(tail -1 <<<"$refs" | cut -f1)" = "$(git -C "$ROOT" rev-parse HEAD)" ] \
+  tail -1 <<<"$refs" | cut -f1
+}
+
+require_tag_at_head() {
+  local commit
+  commit="$(commit_of_tag "$1")" || exit 1
+  [ -z "$commit" ] || [ "$commit" = "$(git -C "$ROOT" rev-parse HEAD)" ] \
     || die "tag $1 exists on another commit; bump the version instead of moving the tag."
 }
 
+require_unused_version() {
+  local out
+  if [ "$SOURCE_IS_ELSEWHERE" -eq 0 ]; then
+    require_tag_at_head "v$1"
+    return 0
+  fi
+  require_tag_at_head "$(source_tag "$1")"
+  if out="$(gh api "repos/$REPO/git/ref/tags/v$1" --jq .ref 2>&1)"; then
+    die "$REPO already has tag v$1; cut a new version."
+  fi
+  grep -q 'HTTP 404' <<<"$out" || die "gh could not read tag v$1 on $REPO: $out"
+}
+
 draft_exists() {
-  local tag="$1" out draft target
+  local tag="$1" out draft target built
   if ! out="$(gh release view "$tag" --repo "$REPO" --json isDraft,targetCommitish \
     --jq '"\(.isDraft) \(.targetCommitish)"' 2>&1)"; then
     [ "$out" = "release not found" ] || die "gh could not read release $tag: $out"
@@ -218,6 +250,11 @@ draft_exists() {
   fi
   read -r draft target <<<"$out"
   [ "$draft" = "true" ] || die "release $tag is already published; cut a new version."
+  if [ "$SOURCE_IS_ELSEWHERE" -eq 1 ]; then
+    built="$(source_tag "${tag#v}")"
+    target="$(commit_of_tag "$built")" || exit 1
+    target="${target:-no commit, since origin has no tag $built}"
+  fi
   [ "$target" = "$(git -C "$ROOT" rev-parse HEAD)" ] \
     || die "draft $tag targets $target, not HEAD; retry from that commit or delete the draft."
 }
@@ -256,13 +293,18 @@ notes_args() {
 }
 
 publish_draft() {
-  local tag="$1" dmg="$2" sig="$3"
+  local tag="$1" dmg="$2" sig="$3" target
   if draft_exists "$tag"; then
     gh release upload "$tag" "$dmg" "$sig" --repo "$REPO" --clobber
     [ "$NOTES_MODE" != file ] || gh release edit "$tag" --repo "$REPO" --notes-file "$(notes_file "${tag#v}")"
   else
     notes_args "$tag"
-    gh release create "$tag" "$dmg" "$sig" --repo "$REPO" --draft --target "$(git -C "$ROOT" rev-parse HEAD)" \
+    target="$(git -C "$ROOT" rev-parse HEAD)"
+    if [ "$SOURCE_IS_ELSEWHERE" -eq 1 ]; then
+      git -C "$ROOT" push -q origin "$target:refs/tags/$(source_tag "${tag#v}")" || die "could not push tag $(source_tag "${tag#v}")."
+      target="$RELEASE_BRANCH"
+    fi
+    gh release create "$tag" "$dmg" "$sig" --repo "$REPO" --draft --target "$target" \
       --title "$NAME ${tag#v}" "${NOTES[@]}"
   fi
 }
@@ -482,7 +524,7 @@ main() {
     choose_path
   fi
 
-  [ "$DRY_RUN" -eq 1 ] || require_commit_in_release_repo
+  find_source_repository
 
   rm -rf "$WORK"
   mkdir -p "$WORK"
@@ -500,7 +542,7 @@ main() {
   local plist_version
   plist_version="$(plist_value "$info_plist" CFBundleShortVersionString)"
   [[ "$plist_version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || die "CFBundleShortVersionString in $info_plist is '$plist_version', not a version like 1.2.3."
-  require_tag_at_head "v$plist_version"
+  require_unused_version "$plist_version"
   if [ "$NOTES_MODE" = file ]; then
     local notes
     notes="$(notes_file "$(plist_value "$info_plist" CFBundleShortVersionString)")"
@@ -551,7 +593,7 @@ main() {
   local version
   version="$(plist_value "$app/Contents/Info.plist" CFBundleShortVersionString)"
   [ -n "$version" ] || die "the exported app has no CFBundleShortVersionString."
-  require_tag_at_head "v$version"
+  require_unused_version "$version"
   draft_exists "v$version" || true
 
   step "3. DMG: sign, notarize, staple"

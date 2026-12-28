@@ -48,6 +48,15 @@ if [ "$1" = api ] && [[ "$2" == */commits/* ]]; then
     missing) echo "gh: No commit found for SHA: ${2##*/} (HTTP 422)" >&2; exit 1 ;;
     error) echo "gh: Bad credentials (HTTP 401)" >&2; exit 1 ;;
   esac
+elif [ "$1" = api ] && [[ "$2" == */git/ref/tags/* ]]; then
+  case "${GH_TAG:-missing}" in
+    missing) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+    error) echo "gh: Bad credentials (HTTP 401)" >&2; exit 1 ;;
+  esac
+  echo "refs/tags/${2##*/}"
+elif [ "$1" = api ] && [ "$4" = .default_branch ]; then
+  [ "${GH_REPO:-present}" = missing ] && { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+  echo trunk
 elif [ "$1" = api ]; then
   printf '%s\n' "## What's Changed" '### Improved' '* Faster switching by @a in https://github.com/o/r/pull/1' '' '**Full Changelog**: https://x'
 fi
@@ -104,10 +113,47 @@ grep -q 'release upload\|release create' "$GH_LOG" && fail "another commit's dra
 : >"$GH_LOG"
 GH_DRAFT=error check "gh failure stops" die publish_draft v1.0.0 a.dmg a.sig
 grep -q 'release upload\|release create' "$GH_LOG" && fail "gh failure went on to write a release"
-check "a commit the release repository has passes" pass require_commit_in_release_repo
-GH_COMMIT=missing check "a commit the release repository lacks is refused" die require_commit_in_release_repo
-GH_COMMIT=error check "a failed commit lookup is refused" die require_commit_in_release_repo
+find_source() {
+  RUN_PATH="$1"
+  DRY_RUN="$2"
+  find_source_repository
+  [ "$SOURCE_IS_ELSEWHERE $NOTES_MODE" = "$3" ] || die "chose $SOURCE_IS_ELSEWHERE $NOTES_MODE, not $3"
+}
+check "a commit the release repository has is released as before" pass find_source local 0 "0 generated"
+GH_COMMIT=missing check "a commit it lacks is released from another repository, with written notes" pass find_source local 0 "1 file"
+GH_COMMIT=missing check "a dry run of it needs no written notes" pass find_source local 1 "1 generated"
+GH_COMMIT=missing check "a cloud build of it is refused" die find_source depot 0 "1 file"
+GH_COMMIT=missing GH_REPO=missing check "a release repository gh cannot read is refused" die find_source local 0 "1 file"
+GH_COMMIT=error check "a failed commit lookup is refused" die find_source local 0 "0 generated"
 grep -q 'could not read commit' "$TMP/check.out" || fail "a failed commit lookup was reported as a missing commit"
+
+mkdir -p "$TMP/work/apps/thing"
+from_folder() {
+  ROOT="$TMP/work/apps/thing"
+  SOURCE_IS_ELSEWHERE=1
+  RELEASE_BRANCH=trunk
+  NOTES_MODE=file
+  "$@"
+}
+origin_tag() { git -C "$TMP/work" ls-remote --tags origin "refs/tags/$1" | cut -f1; }
+git -C "$TMP/work" push -q origin HEAD 2>/dev/null
+GH_TAG=present check "a version the release repository has a tag for is refused" die from_folder require_unused_version 1.0.0
+GH_TAG=error check "a failed tag lookup is refused" die from_folder require_unused_version 1.0.0
+check "a tag of the same version in the source repository is another app's" pass from_folder require_unused_version 1.0.0
+: >"$GH_LOG"
+GH_DRAFT=true check "a draft with no source tag is refused" die from_folder publish_draft v1.0.0 a.dmg a.sig
+grep -q 'release upload\|release create' "$GH_LOG" && fail "a draft with no source tag was touched"
+GH_DRAFT=missing check "a release from another repository creates a draft" pass from_folder publish_draft v1.0.0 a.dmg a.sig
+grep -q 'release create v1.0.0 .*--draft --target trunk .*--notes-file .*/apps/thing/release-notes/1.0.0.md' "$GH_LOG" || fail "the draft does not point at the release repository's own branch with written notes"
+[ "$(origin_tag thing/v1.0.0)" = "$GH_TARGET" ] || fail "the source commit has no tag thing/v1.0.0"
+: >"$GH_LOG"
+GH_DRAFT=true check "a retry from the tagged commit uploads into the draft" pass from_folder publish_draft v1.0.0 a.dmg a.sig
+grep -q 'release upload .*--clobber' "$GH_LOG" || fail "no clobber upload from the tagged commit"
+git -C "$TMP/work" -c user.name=t -c user.email=t@t commit -q --allow-empty -m three
+check "a version tagged on another source commit is refused" die from_folder require_unused_version 1.0.0
+: >"$GH_LOG"
+GH_DRAFT=true check "a retry from another source commit is refused" die from_folder publish_draft v1.0.0 a.dmg a.sig
+grep -q 'release upload\|release create' "$GH_LOG" && fail "another source commit's draft was touched"
 
 export TOOL_LOG="$TMP/tools.log"
 printf '#!/usr/bin/env bash\necho "xcodegen $*" >>"$TOOL_LOG"\n' >"$TMP/bin/xcodegen"
@@ -287,7 +333,7 @@ dry_run() {
   else
     fail "$1: wanted exit $2 and '$3', got exit $code: $(tail -1 <<<"$out")"
   fi
-  grep -q 'release upload\|release create' "$GH_LOG" && fail "$1 wrote a release"
+  [ -n "${WANT_RELEASE:-}" ] || ! grep -q 'release upload\|release create' "$GH_LOG" || fail "$1 wrote a release"
   [ "$(cat "$DEFAULTS_STORE" 2>/dev/null)" = "$XCODE_ACCOUNTS" ] && [ ! -e "$home/.cache/coduo-build/xcode-accounts.plist" ] \
     && [ ! -e "$home/.cache/coduo-build/xcode-accounts.lock" ] \
     || fail "$1 left the Xcode account list hidden or the lock held"
@@ -406,8 +452,19 @@ RUN_IN="$MONO/apps/other" GH_DRAFT=missing dry_run "the app next to it reads its
 logged "the app next to it builds its own project" "xcodebuild archive .*-project $MONO/apps/other/Other\\.xcodeproj"
 RUN_IN="$MONO" dry_run "the root of a repository with several apps stops" 1 "no release/mac.json in $MONO;"
 GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a dry run works when the release repository lacks the commit" 0 "nothing published"
-DRY_FLAG= GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a real run stops when the release repository lacks the commit" 1 "o/walkie-talkie does not have commit"
-grep -q 'xcodebuild' "$TOOL_LOG" && fail "the real run started to build before it checked the release repository"
+grep -qxF "release-mac: the code is in $TMP/mono-origin.git; the draft goes to o/walkie-talkie" "$TMP/last-run.out" || fail "the run did not say where the code is and where the draft goes"
+DRY_FLAG= GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a real run without written notes stops" 1 "write the user-facing notes first: release-notes/1.2.3.md"
+grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "the real run started to build before it looked for the notes"
+GH_COMMIT=missing GH_TAG=present RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a version the release repository already has stops" 1 "already has tag v1.2.3"
+grep -q 'xcodebuild archive' "$TOOL_LOG" && fail "the run started to build a version the release repository already has"
+[ -z "$(git -C "$MONO" ls-remote --tags origin)" ] || fail "a run that published nothing pushed a tag"
+mkdir "$MONO/apps/walkie/release-notes" && echo '## New' >"$MONO/apps/walkie/release-notes/1.2.3.md"
+git -C "$MONO" add -A
+git -C "$MONO" -c user.name=t -c user.email=t@t commit -q -m notes
+git -C "$MONO" push -q origin HEAD 2>/dev/null
+WANT_RELEASE=1 DRY_FLAG= GH_COMMIT=missing RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a real run drafts in the release repository" 0 "Drafted v1.2.3 on o/walkie-talkie"
+[ "$(git -C "$MONO" ls-remote --tags origin | tr '\t' ' ')" = "$(git -C "$MONO" rev-parse HEAD) refs/tags/walkie/v1.2.3" ] \
+  || fail "the source repository has no tag walkie/v1.2.3 on the released commit"
 echo x >"$MONO/apps/other/dirty.txt"
 RUN_IN="$MONO/apps/walkie" dry_run "a change in another app still counts as a dirty tree" 1 "the working tree is dirty"
 rm "$MONO/apps/other/dirty.txt"
@@ -415,7 +472,7 @@ jq '.cloud = {}' "$TMP/rel/release/mac.json" >"$MONO/apps/walkie/release/mac.jso
 git -C "$MONO" -c user.name=t -c user.email=t@t commit -q -am cloud
 git -C "$MONO" push -q origin HEAD 2>/dev/null
 RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing dry_run "a cloud build of an app in a folder stops" 1 "run it with --local"
-[ -z "$(git -C "$MONO" ls-remote --tags origin)" ] || fail "the refused cloud build pushed a tag"
+git -C "$MONO" ls-remote --tags origin | grep -q release-mac && fail "the refused cloud build pushed a tag"
 RUN_IN="$MONO/apps/walkie" GH_DRAFT=missing DRY_ARGS=--local dry_run "--local builds that app here" 0 "nothing published"
 
 for cfg in nocloud depot legacy; do mkdir -p "$TMP/cfg/$cfg/release"; done
