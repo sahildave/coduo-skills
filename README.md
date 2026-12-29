@@ -62,7 +62,7 @@ To turn them on for one project only, commit this to the project's `.claude/sett
 |---|---|---|
 | Think it through | `coduo-discuss` | `docs/product/<idea>/discussion.md` |
 | Write the epic | `coduo-epic` | One GitHub issue with the spec and an `afk:` block |
-| Cut the tickets | `coduo-tickets` | Child issues, a dependency DAG on the epic, the `tasks:` block |
+| Cut the tickets | `coduo-tickets` | Child issues, a dependency DAG on the epic, the `tasks:` block with each routine ticket's `tier:` |
 | Run it unattended | `coduo-afk` | A branch, one verified commit per ticket, a PR |
 | Park and resume | `coduo-afk park` / `resume` | A resume note on each epic's PR |
 | Land it | `coduo-land-pr` | Merged PR, closed issues, no leftover branches or worktrees |
