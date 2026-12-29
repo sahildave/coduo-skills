@@ -157,9 +157,10 @@ Changes ACT-01. Adds a row for the weekly goal.
   `references/mac-check.md` gives, each step checked against the code.
 - **Probes.** For each external service with no faithful local stand-in, a
   line in the Mac check names the probe against the real service.
-- **Tier.** Decide each builder ticket's tier by the routine rule in the
-  runner's `docs/epic-schema.md` ("The routine rule"). Read it there, not
-  from memory: it is the one copy. A ticket that passes every point gets
+- **Tier.** Decide each builder ticket's tier by the routine rule in
+  `<runner>/docs/epic-schema.md` ("The routine rule"; `<runner>` is the
+  coduo-afk checkout, as in step 4). Read it there, not from memory: it is
+  the one copy. A ticket that passes every point gets
   `tier: routine` in step 4 (Sonnet) and one line in its body, such as
   `Tier: routine. Follows src/billing/__tests__/price.test.ts; one area.`
   Any other ticket gets no `tier:` and no line, and builds on Opus. When
