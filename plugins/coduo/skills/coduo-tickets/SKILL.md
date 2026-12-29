@@ -1,6 +1,6 @@
 ---
 name: coduo-tickets
-description: "Cut an AFK epic into child GitHub issues, write the `tasks:` block onto the epic's `afk:` spec from their real issue numbers, check it with `afk validate`, and render the dependency diagram onto the epic. Wraps `/to-tickets`. Use after `coduo-epic`, or whenever an epic needs its children and its `tasks:` block."
+description: "Cut an AFK epic into child GitHub issues, write the `tasks:` block onto the epic's `afk:` spec from their real issue numbers, mark each routine ticket's `tier:`, check it with `afk validate`, and render the dependency diagram onto the epic. Wraps `/to-tickets`. Use after `coduo-epic`, or whenever an epic needs its children and its `tasks:` block."
 disable-model-invocation: false
 ---
 
@@ -157,6 +157,15 @@ Changes ACT-01. Adds a row for the weekly goal.
   `references/mac-check.md` gives, each step checked against the code.
 - **Probes.** For each external service with no faithful local stand-in, a
   line in the Mac check names the probe against the real service.
+- **Tier.** Decide each builder ticket's tier by the routine rule in
+  `<runner>/docs/epic-schema.md` ("The routine rule"; `<runner>` is the
+  coduo-afk checkout, as in step 4). Read it there, not from memory: it is
+  the one copy. A ticket that passes every point gets
+  `tier: routine` in step 4 (Sonnet) and one line in its body, such as
+  `Tier: routine. Follows src/billing/__tests__/price.test.ts; one area.`
+  Any other ticket gets no `tier:` and no line, and builds on Opus. When
+  unsure, leave it off. Do not ask the user per ticket; the split goes in
+  the report.
 
 **Done when** the user approved a proposal with its baseline-run count,
 every child exists as an open sub-issue with the sections above, every epic
@@ -196,6 +205,7 @@ afk:
       gate: before
     205:
       depends_on: [204]
+      tier: routine
     206:
       depends_on: [204]
       checks: [npm run lint:check, npm test]
@@ -210,6 +220,7 @@ afk:
 | `depends_on` | List of issue numbers in this block. Write `[]` for a root. |
 | `gate` | Optional. `before`: a human releases the task. `after`: no builder; the human's `afk epic <n> --accept=<id>` is the verdict. |
 | `checks` | Optional. Replaces `defaultChecks` for this lane, so list every default it still needs. Leave it out unless the lane needs a narrower gate. |
+| `tier` | Optional. `routine` on a ticket that passes the routine rule (step 2); leave it off otherwise. Never write `critical`: no `tier:` already builds on Opus. Skip it on `gate: after` tickets, which run no builder. |
 
 Two optional top-level keys:
 
@@ -233,7 +244,8 @@ node <runner>/afk.mjs validate <epic>
 `<runner>` is the coduo-afk checkout. To check a block before writing it,
 add `--epic-body=<path>`; it still reads the real sub-issues. Fix every
 error and read every warning. **Done when** it exits 0 and you have the
-depth and blast radius it prints.
+depth, blast radius and `Tiers:` line it prints. A runner that refuses
+`tier` as an unknown key is older than the key: pull it.
 
 ## 5. Render the diagram
 
@@ -250,5 +262,6 @@ new children.
 - the Mac check's step count, and each owner-only step with its proof
 - baseline runs, before and after folding
 - depth and blast radius from `afk validate`, and its exit status
+- the `Tiers:` line, and for each routine ticket its one-line reason
 - work dropped as not product work, one line each
 - anything you sliced against the user's stated shape, and why
